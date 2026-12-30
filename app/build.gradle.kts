@@ -35,6 +35,7 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.1")
 
     implementation("com.google.guava:guava:33.3.1-android")
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
 
     implementation("com.github.pedroSG94.RootEncoder:library:2.5.5")
     implementation("com.github.pedroSG94.RootEncoder:extra-sources:2.5.5")
