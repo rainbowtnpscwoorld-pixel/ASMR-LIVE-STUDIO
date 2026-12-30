@@ -36,6 +36,5 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.1")
 
     // RTMP Live Streaming
-    implementation("com.github.pedroSG94.RootEncoder:library:2.8.2")
-    implementation("com.github.pedroSG94.RootEncoder:extra-sources:2.8.2")
-}
+    implementation("com.github.pedroSG94.RootEncoder:library:2.5.0")
+implementation("com.github.pedroSG94.RootEncoder:extra-sources:2.5.0")
