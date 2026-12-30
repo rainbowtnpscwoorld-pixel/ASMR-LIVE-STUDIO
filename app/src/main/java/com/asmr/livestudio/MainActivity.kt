@@ -16,6 +16,8 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.IntentSenderRequest
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -26,16 +28,48 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import java.util.concurrent.TimeUnit
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
     private lateinit var controls: LinearLayout
     private lateinit var statusText: TextView
+    private lateinit var youtubeStatus: TextView
 
     private var camera: Camera? = null
     private var controlsVisible = true
+    private var youtubeAccessToken: String? = null
+
+    private val youtubeScope =
+        "https://www.googleapis.com/auth/youtube"
+
+    private val authorizationLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.StartIntentSenderForResult()
+        ) { result ->
+
+            if (result.resultCode == RESULT_OK && result.data != null) {
+                try {
+                    val authResult =
+                        Identity.getAuthorizationClient(this)
+                            .getAuthorizationResultFromIntent(result.data!!)
+
+                    handleAuthorizationResult(authResult)
+
+                } catch (e: Exception) {
+                    youtubeStatus.text = "YouTube authorization failed"
+                    showMessage("Authorization failed: ${e.message}")
+                }
+            } else {
+                youtubeStatus.text = "YouTube connection cancelled"
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,10 +117,8 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        val focusCircle = FocusCircle(this)
-
         root.addView(
-            focusCircle,
+            FocusCircle(this),
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -113,6 +145,7 @@ class MainActivity : AppCompatActivity() {
 
         hideButton.setOnClickListener {
             controlsVisible = !controlsVisible
+
             controls.visibility =
                 if (controlsVisible) View.VISIBLE else View.GONE
 
@@ -130,13 +163,14 @@ class MainActivity : AppCompatActivity() {
 
         topBar.addView(statusText)
 
-        val topParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP
+        root.addView(
+            topBar,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP
+            )
         )
-
-        root.addView(topBar, topParams)
 
         controls = LinearLayout(this)
         controls.orientation = LinearLayout.VERTICAL
@@ -148,6 +182,7 @@ class MainActivity : AppCompatActivity() {
 
         val lockButton = Button(this)
         lockButton.text = "FOCUS + AE LOCK"
+
         lockButton.setOnClickListener {
             val point = previewView.meteringPointFactory.createPoint(
                 previewView.width / 2f,
@@ -158,15 +193,14 @@ class MainActivity : AppCompatActivity() {
 
         val autoButton = Button(this)
         autoButton.text = "AUTO"
+
         autoButton.setOnClickListener {
             camera?.cameraControl?.cancelFocusAndMetering()
             camera?.cameraControl?.setExposureCompensationIndex(0)
+
             statusText.text = "AUTO EXPOSURE"
-            Toast.makeText(
-                this,
-                "Auto mode enabled",
-                Toast.LENGTH_SHORT
-            ).show()
+
+            showMessage("Auto mode enabled")
         }
 
         focusRow.addView(
@@ -252,6 +286,32 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
+        // YouTube connection section
+
+        val youtubeTitle = TextView(this)
+        youtubeTitle.text = "YOUTUBE LIVE STUDIO"
+        youtubeTitle.setTextColor(Color.WHITE)
+        youtubeTitle.textSize = 17f
+        youtubeTitle.setPadding(0, 12, 0, 4)
+
+        controls.addView(youtubeTitle)
+
+        youtubeStatus = TextView(this)
+        youtubeStatus.text = "YouTube: Not Connected"
+        youtubeStatus.setTextColor(Color.WHITE)
+        youtubeStatus.textSize = 14f
+
+        controls.addView(youtubeStatus)
+
+        val connectButton = Button(this)
+        connectButton.text = "CONNECT YOUTUBE"
+
+        connectButton.setOnClickListener {
+            connectYouTube()
+        }
+
+        controls.addView(connectButton)
+
         root.addView(
             controls,
             FrameLayout.LayoutParams(
@@ -262,6 +322,150 @@ class MainActivity : AppCompatActivity() {
         )
 
         setContentView(root)
+    }
+
+    private fun connectYouTube() {
+
+        youtubeStatus.text = "Connecting to Google..."
+
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(
+                listOf(Scope(youtubeScope))
+            )
+            .build()
+
+        Identity.getAuthorizationClient(this)
+            .authorize(request)
+            .addOnSuccessListener { result ->
+
+                if (result.hasResolution()) {
+
+                    val pendingIntent = result.pendingIntent
+
+                    if (pendingIntent != null) {
+                        val intentRequest =
+                            IntentSenderRequest.Builder(
+                                pendingIntent.intentSender
+                            ).build()
+
+                        authorizationLauncher.launch(intentRequest)
+                    } else {
+                        youtubeStatus.text = "Authorization unavailable"
+                    }
+
+                } else {
+                    handleAuthorizationResult(result)
+                }
+            }
+            .addOnFailureListener { error ->
+
+                youtubeStatus.text = "Google connection failed"
+
+                showMessage(
+                    "Google error: ${error.message}"
+                )
+            }
+    }
+
+    private fun handleAuthorizationResult(result: com.google.android.gms.auth.api.identity.AuthorizationResult) {
+
+        val token = result.accessToken
+
+        if (token.isNullOrEmpty()) {
+            youtubeStatus.text = "Access token not received"
+            return
+        }
+
+        youtubeAccessToken = token
+
+        youtubeStatus.text = "Checking YouTube channel..."
+
+        checkYouTubeChannel(token)
+    }
+
+    private fun checkYouTubeChannel(token: String) {
+
+        Thread {
+
+            var connection: HttpURLConnection? = null
+
+            try {
+                val url = URL(
+                    "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true"
+                )
+
+                connection = url.openConnection() as HttpURLConnection
+
+                connection.requestMethod = "GET"
+                connection.setRequestProperty(
+                    "Authorization",
+                    "Bearer $token"
+                )
+                connection.connectTimeout = 15000
+                connection.readTimeout = 15000
+
+                val responseCode = connection.responseCode
+
+                val response = if (responseCode in 200..299) {
+                    connection.inputStream.bufferedReader().use {
+                        it.readText()
+                    }
+                } else {
+                    connection.errorStream?.bufferedReader()?.use {
+                        it.readText()
+                    } ?: "YouTube API error: $responseCode"
+                }
+
+                if (responseCode in 200..299) {
+
+                    val json = JSONObject(response)
+                    val items = json.getJSONArray("items")
+
+                    if (items.length() > 0) {
+
+                        val channelName = items
+                            .getJSONObject(0)
+                            .getJSONObject("snippet")
+                            .getString("title")
+
+                        runOnUiThread {
+                            youtubeStatus.text =
+                                "Connected: $channelName"
+
+                            showMessage(
+                                "YouTube connected successfully!"
+                            )
+                        }
+
+                    } else {
+                        runOnUiThread {
+                            youtubeStatus.text =
+                                "No YouTube channel found"
+                        }
+                    }
+
+                } else {
+
+                    runOnUiThread {
+                        youtubeStatus.text =
+                            "YouTube API error: $responseCode"
+
+                        showMessage(response)
+                    }
+                }
+
+            } catch (e: Exception) {
+
+                runOnUiThread {
+                    youtubeStatus.text = "Connection error"
+                    showMessage(e.message ?: "Unknown error")
+                }
+
+            } finally {
+                connection?.disconnect()
+            }
+
+        }.start()
     }
 
     private fun focusAt(point: MeteringPoint) {
@@ -278,11 +482,7 @@ class MainActivity : AppCompatActivity() {
 
         statusText.text = "FOCUS + EXPOSURE METERING"
 
-        Toast.makeText(
-            this,
-            "Focus and exposure metering requested",
-            Toast.LENGTH_SHORT
-        ).show()
+        showMessage("Focus and exposure metering requested")
     }
 
     private fun startCamera() {
@@ -308,14 +508,19 @@ class MainActivity : AppCompatActivity() {
                 statusText.text = "AUTO EXPOSURE"
 
             } catch (e: Exception) {
-                Toast.makeText(
-                    this,
-                    "Camera Error: ${e.message}",
-                    Toast.LENGTH_LONG
-                ).show()
+
+                showMessage("Camera Error: ${e.message}")
             }
 
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun showMessage(message: String) {
+        Toast.makeText(
+            this,
+            message,
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     override fun onRequestPermissionsResult(
@@ -332,15 +537,34 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == 100 && hasPermissions()) {
             startCamera()
         } else {
-            Toast.makeText(
-                this,
-                "Camera and Microphone permissions required",
-                Toast.LENGTH_LONG
-            ).show()
+            showMessage(
+                "Camera and Microphone permissions required"
+            )
         }
     }
 
     class FocusCircle(context: android.content.Context) : View(context) {
+
+        private val paint = Paint().apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            alpha = 180
+            isAntiAlias = true
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+
+            canvas.drawCircle(
+                width / 2f,
+                height / 2f,
+                45f,
+                paint
+            )
+        }
+    }
+}t) : View(context) {
 
         private val paint = Paint().apply {
             color = Color.WHITE
