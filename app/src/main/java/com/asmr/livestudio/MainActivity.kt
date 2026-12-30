@@ -2,38 +2,40 @@ package com.asmr.livestudio
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.os.Bundle
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.FrameLayout
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Color
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
+    private lateinit var controls: LinearLayout
+    private lateinit var statusText: TextView
+
     private var camera: Camera? = null
-
-    private var exposureHeld = false
-    private var savedExposure = 0
-
-    private lateinit var exposureText: TextView
-    private lateinit var zoomText: TextView
+    private var controlsVisible = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,16 +69,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun createInterface() {
 
-        val mainLayout = LinearLayout(this)
-        mainLayout.orientation = LinearLayout.VERTICAL
-        mainLayout.setBackgroundColor(Color.BLACK)
-
-        val cameraFrame = FrameLayout(this)
+        val root = FrameLayout(this)
+        root.setBackgroundColor(Color.BLACK)
 
         previewView = PreviewView(this)
         previewView.scaleType = PreviewView.ScaleType.FILL_CENTER
 
-        cameraFrame.addView(
+        root.addView(
             previewView,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -84,46 +83,108 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        val circle = FocusCircle(this)
+        val focusCircle = FocusCircle(this)
 
-        cameraFrame.addView(
-            circle,
+        root.addView(
+            focusCircle,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
 
-        mainLayout.addView(
-            cameraFrame,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
+        previewView.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_UP) {
+                val point = previewView.meteringPointFactory
+                    .createPoint(event.x, event.y)
+
+                focusAt(point)
+            }
+            true
+        }
+
+        val topBar = LinearLayout(this)
+        topBar.orientation = LinearLayout.HORIZONTAL
+        topBar.gravity = Gravity.CENTER_VERTICAL
+        topBar.setPadding(8, 8, 8, 8)
+
+        val hideButton = Button(this)
+        hideButton.text = "HIDE"
+
+        hideButton.setOnClickListener {
+            controlsVisible = !controlsVisible
+            controls.visibility =
+                if (controlsVisible) View.VISIBLE else View.GONE
+
+            hideButton.text =
+                if (controlsVisible) "HIDE" else "SHOW"
+        }
+
+        topBar.addView(hideButton)
+
+        statusText = TextView(this)
+        statusText.text = "AUTO EXPOSURE"
+        statusText.setTextColor(Color.WHITE)
+        statusText.textSize = 14f
+        statusText.setPadding(12, 0, 0, 0)
+
+        topBar.addView(statusText)
+
+        val topParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP
         )
 
-        val controls = LinearLayout(this)
+        root.addView(topBar, topParams)
+
+        controls = LinearLayout(this)
         controls.orientation = LinearLayout.VERTICAL
-        controls.setPadding(12, 8, 12, 8)
+        controls.setPadding(12, 8, 12, 12)
+        controls.setBackgroundColor(0x99000000.toInt())
+
+        val focusRow = LinearLayout(this)
+        focusRow.orientation = LinearLayout.HORIZONTAL
 
         val lockButton = Button(this)
-        lockButton.text = "LOCK FOCUS"
-        lockButton.setOnClickListener { lockFocus() }
-        controls.addView(lockButton)
-
-        val unlockButton = Button(this)
-        unlockButton.text = "UNLOCK FOCUS"
-        unlockButton.setOnClickListener {
-            camera?.cameraControl?.cancelFocusAndMetering()
-            Toast.makeText(this, "Focus Unlocked", Toast.LENGTH_SHORT).show()
+        lockButton.text = "FOCUS + AE LOCK"
+        lockButton.setOnClickListener {
+            val point = previewView.meteringPointFactory.createPoint(
+                previewView.width / 2f,
+                previewView.height / 2f
+            )
+            focusAt(point)
         }
-        controls.addView(unlockButton)
 
-        exposureText = TextView(this)
-        exposureText.setTextColor(Color.WHITE)
-        exposureText.text = "Exposure"
-        controls.addView(exposureText)
+        val autoButton = Button(this)
+        autoButton.text = "AUTO"
+        autoButton.setOnClickListener {
+            camera?.cameraControl?.cancelFocusAndMetering()
+            camera?.cameraControl?.setExposureCompensationIndex(0)
+            statusText.text = "AUTO EXPOSURE"
+            Toast.makeText(
+                this,
+                "Auto mode enabled",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        focusRow.addView(
+            lockButton,
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+
+        focusRow.addView(
+            autoButton,
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+
+        controls.addView(focusRow)
+
+        val exposureLabel = TextView(this)
+        exposureLabel.text = "EXPOSURE"
+        exposureLabel.setTextColor(Color.WHITE)
+        controls.addView(exposureLabel)
 
         val exposureSeek = SeekBar(this)
         controls.addView(exposureSeek)
@@ -136,18 +197,18 @@ class MainActivity : AppCompatActivity() {
                     progress: Int,
                     fromUser: Boolean
                 ) {
-                    if (fromUser && !exposureHeld) {
-                        val range = camera?.cameraInfo
-                            ?.exposureState
-                            ?.exposureCompensationRange ?: return
+                    if (!fromUser) return
 
-                        val index = range.lower + progress
+                    val range = camera?.cameraInfo
+                        ?.exposureState
+                        ?.exposureCompensationRange ?: return
 
-                        camera?.cameraControl
-                            ?.setExposureCompensationIndex(index)
+                    val index = range.lower + progress
 
-                        exposureText.text = "Exposure: $index"
-                    }
+                    camera?.cameraControl
+                        ?.setExposureCompensationIndex(index)
+
+                    statusText.text = "EXPOSURE: $index"
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -155,33 +216,13 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        val exposureButton = Button(this)
-        exposureButton.text = "HOLD EXPOSURE"
-        exposureButton.setOnClickListener {
-
-            val state = camera?.cameraInfo?.exposureState ?: return@setOnClickListener
-
-            if (!exposureHeld) {
-                savedExposure = state.exposureCompensationIndex
-                exposureHeld = true
-                exposureButton.text = "RELEASE EXPOSURE"
-                Toast.makeText(this, "Exposure Held", Toast.LENGTH_SHORT).show()
-            } else {
-                exposureHeld = false
-                exposureButton.text = "HOLD EXPOSURE"
-                Toast.makeText(this, "Exposure Released", Toast.LENGTH_SHORT).show()
-            }
-        }
-        controls.addView(exposureButton)
-
-        zoomText = TextView(this)
-        zoomText.setTextColor(Color.WHITE)
-        zoomText.text = "Zoom: 1.0x"
-        controls.addView(zoomText)
+        val zoomLabel = TextView(this)
+        zoomLabel.text = "ZOOM: 1.0x"
+        zoomLabel.setTextColor(Color.WHITE)
+        controls.addView(zoomLabel)
 
         val zoomSeek = SeekBar(this)
         zoomSeek.max = 100
-        zoomSeek.progress = 0
         controls.addView(zoomSeek)
 
         zoomSeek.setOnSeekBarChangeListener(
@@ -192,18 +233,18 @@ class MainActivity : AppCompatActivity() {
                     progress: Int,
                     fromUser: Boolean
                 ) {
-                    if (fromUser) {
-                        val state = camera?.cameraInfo?.zoomState?.value ?: return
+                    if (!fromUser) return
 
-                        val min = state.minZoomRatio
-                        val max = state.maxZoomRatio
+                    val state = camera?.cameraInfo
+                        ?.zoomState?.value ?: return
 
-                        val ratio = min + (max - min) * progress / 100f
+                    val ratio = state.minZoomRatio +
+                        (state.maxZoomRatio - state.minZoomRatio) *
+                        progress / 100f
 
-                        camera?.cameraControl?.setZoomRatio(ratio)
+                    camera?.cameraControl?.setZoomRatio(ratio)
 
-                        zoomText.text = "Zoom: %.1fx".format(ratio)
-                    }
+                    zoomLabel.text = "ZOOM: %.1fx".format(ratio)
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -211,9 +252,37 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        mainLayout.addView(controls)
+        root.addView(
+            controls,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            )
+        )
 
-        setContentView(mainLayout)
+        setContentView(root)
+    }
+
+    private fun focusAt(point: MeteringPoint) {
+
+        val action = FocusMeteringAction.Builder(
+            point,
+            FocusMeteringAction.FLAG_AF or
+                FocusMeteringAction.FLAG_AE
+        )
+            .disableAutoCancel()
+            .build()
+
+        camera?.cameraControl?.startFocusAndMetering(action)
+
+        statusText.text = "FOCUS + EXPOSURE METERING"
+
+        Toast.makeText(
+            this,
+            "Focus and exposure metering requested",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun startCamera() {
@@ -236,6 +305,8 @@ class MainActivity : AppCompatActivity() {
                     preview
                 )
 
+                statusText.text = "AUTO EXPOSURE"
+
             } catch (e: Exception) {
                 Toast.makeText(
                     this,
@@ -245,26 +316,6 @@ class MainActivity : AppCompatActivity() {
             }
 
         }, ContextCompat.getMainExecutor(this))
-    }
-
-    private fun lockFocus() {
-
-        val point = previewView.meteringPointFactory.createPoint(
-            previewView.width / 2f,
-            previewView.height / 2f
-        )
-
-        val action = FocusMeteringAction.Builder(point)
-            .disableAutoCancel()
-            .build()
-
-        camera?.cameraControl?.startFocusAndMetering(action)
-
-        Toast.makeText(
-            this,
-            "Focus Lock Requested",
-            Toast.LENGTH_SHORT
-        ).show()
     }
 
     override fun onRequestPermissionsResult(
@@ -302,10 +353,12 @@ class MainActivity : AppCompatActivity() {
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
 
-            val x = width / 2f
-            val y = height / 2f
-
-            canvas.drawCircle(x, y, 45f, paint)
+            canvas.drawCircle(
+                width / 2f,
+                height / 2f,
+                45f,
+                paint
+            )
         }
     }
 }
