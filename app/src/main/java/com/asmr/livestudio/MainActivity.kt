@@ -1,3 +1,4 @@
+
 package com.asmr.livestudio
 
 import android.Manifest
@@ -32,6 +33,7 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import com.pedro.common.ConnectChecker
 import com.pedro.encoder.input.sources.audio.MicrophoneSource
+import com.pedro.encoder.utils.gl.AspectRatioMode
 import com.pedro.library.rtmp.RtmpStream
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -571,13 +573,17 @@ class MainActivity : AppCompatActivity() {
 
             rtmpStream = stream
 
-            // PORTRAIT VIDEO: 720 x 1280
+            // PORTRAIT OUTPUT:
+            // Encoder base size: 1280 x 720
+            // Rotation: 90 degrees
+            // Final video orientation: 720 x 1280
 
             val videoReady = stream.prepareVideo(
-                720,
                 1280,
+                720,
                 2500000,
-                30
+                30,
+                rotation = 90
             )
 
             val audioReady = stream.prepareAudio(
@@ -594,7 +600,19 @@ class MainActivity : AppCompatActivity() {
                 return
             }
 
-            stream.startPreview(previewView)
+            // IMPORTANT:
+            // Fill mode makes the preview cover the available screen.
+            // It crops edges when required instead of stretching the image.
+
+            stream.getGlInterface().setAspectRatioMode(
+                AspectRatioMode.Fill
+            )
+
+            // IMPORTANT:
+            // Wait for TextureView surface and its actual dimensions.
+            // RootEncoder automatically starts preview when surface is ready.
+
+            stream.startPreview(previewView, true)
 
             streamingPrepared = true
             statusText.text = "PORTRAIT CAMERA READY"
