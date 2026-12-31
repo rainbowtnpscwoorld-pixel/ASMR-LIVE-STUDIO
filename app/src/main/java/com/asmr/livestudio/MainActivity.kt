@@ -30,7 +30,9 @@ import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -55,25 +57,42 @@ class MainActivity : AppCompatActivity() {
             ActivityResultContracts.StartIntentSenderForResult()
         ) { result ->
 
-            if (result.resultCode == RESULT_OK && result.data != null) {
+            val data = result.data
+
+            if (data != null) {
                 try {
                     val authResult =
                         Identity.getAuthorizationClient(this)
-                            .getAuthorizationResultFromIntent(result.data!!)
+                            .getAuthorizationResultFromIntent(data)
 
                     handleAuthorizationResult(authResult)
 
+                } catch (e: ApiException) {
+
+                    youtubeStatus.text =
+                        "Google API Error: ${e.statusCode}"
+
+                    showMessage(
+                        "Google Error: ${e.statusCode} ${e.statusMessage}"
+                    )
+
                 } catch (e: Exception) {
-                    youtubeStatus.text = "YouTube authorization failed"
-                    showMessage("Authorization failed: ${e.message}")
+
+                    youtubeStatus.text = "Authorization failed"
+
+                    showMessage(
+                        "${e.javaClass.simpleName}: ${e.message}"
+                    )
                 }
 
             } else {
+
                 youtubeStatus.text =
-                    "Authorization result: ${result.resultCode}"
+                    "Authorization cancelled: ${result.resultCode}"
 
                 showMessage(
-                    "Result code: ${result.resultCode}, data: ${result.data != null}"
+                    "Result Code: ${result.resultCode}. " +
+                    "Google returned no result data."
                 )
             }
         }
@@ -173,8 +192,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(
             topBar,
             FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP
             )
         )
@@ -319,8 +338,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(
             controls,
             FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM
             )
         )
@@ -347,6 +366,7 @@ class MainActivity : AppCompatActivity() {
                     val pendingIntent = result.pendingIntent
 
                     if (pendingIntent != null) {
+
                         val intentRequest =
                             IntentSenderRequest.Builder(
                                 pendingIntent.intentSender
@@ -355,10 +375,17 @@ class MainActivity : AppCompatActivity() {
                         authorizationLauncher.launch(intentRequest)
 
                     } else {
-                        youtubeStatus.text = "Authorization unavailable"
+
+                        youtubeStatus.text =
+                            "Authorization unavailable"
+
+                        showMessage(
+                            "Google returned no authorization intent"
+                        )
                     }
 
                 } else {
+
                     handleAuthorizationResult(result)
                 }
             }
@@ -366,20 +393,28 @@ class MainActivity : AppCompatActivity() {
 
                 youtubeStatus.text = "Google connection failed"
 
-                showMessage(
-                    "Google error: ${error.message}"
-                )
+                if (error is ApiException) {
+                    showMessage(
+                        "Google Error Code: ${error.statusCode}, " +
+                        "${error.statusMessage}"
+                    )
+                } else {
+                    showMessage(
+                        "${error.javaClass.simpleName}: ${error.message}"
+                    )
+                }
             }
     }
 
     private fun handleAuthorizationResult(
-        result: com.google.android.gms.auth.api.identity.AuthorizationResult
+        result: AuthorizationResult
     ) {
 
         val token = result.accessToken
 
         if (token.isNullOrEmpty()) {
             youtubeStatus.text = "Access token not received"
+            showMessage("Google did not return an access token")
             return
         }
 
@@ -445,6 +480,7 @@ class MainActivity : AppCompatActivity() {
                         }
 
                     } else {
+
                         runOnUiThread {
                             youtubeStatus.text =
                                 "No YouTube channel found"
