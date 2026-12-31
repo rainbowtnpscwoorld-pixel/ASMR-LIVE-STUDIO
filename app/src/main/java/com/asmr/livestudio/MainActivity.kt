@@ -1,3 +1,4 @@
+
 package com.asmr.livestudio
 
 import android.Manifest
@@ -16,8 +17,8 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -48,7 +49,7 @@ class MainActivity : AppCompatActivity() {
 
     private val youtubeScope =
         "https://www.googleapis.com/auth/youtube"
-    
+
     private val authorizationLauncher =
         registerForActivityResult(
             ActivityResultContracts.StartIntentSenderForResult()
@@ -66,14 +67,16 @@ class MainActivity : AppCompatActivity() {
                     youtubeStatus.text = "YouTube authorization failed"
                     showMessage("Authorization failed: ${e.message}")
                 }
+
             } else {
-                youtubeStatus.text = "Authorization result: ${result.resultCode}"
+                youtubeStatus.text =
+                    "Authorization result: ${result.resultCode}"
+
                 showMessage(
                     "Result code: ${result.resultCode}, data: ${result.data != null}"
                 )
             }
         }
-
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -203,7 +206,6 @@ class MainActivity : AppCompatActivity() {
             camera?.cameraControl?.setExposureCompensationIndex(0)
 
             statusText.text = "AUTO EXPOSURE"
-
             showMessage("Auto mode enabled")
         }
 
@@ -290,8 +292,6 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        // YouTube connection section
-
         val youtubeTitle = TextView(this)
         youtubeTitle.text = "YOUTUBE LIVE STUDIO"
         youtubeTitle.setTextColor(Color.WHITE)
@@ -353,6 +353,7 @@ class MainActivity : AppCompatActivity() {
                             ).build()
 
                         authorizationLauncher.launch(intentRequest)
+
                     } else {
                         youtubeStatus.text = "Authorization unavailable"
                     }
@@ -371,7 +372,9 @@ class MainActivity : AppCompatActivity() {
             }
     }
 
-    private fun handleAuthorizationResult(result: com.google.android.gms.auth.api.identity.AuthorizationResult) {
+    private fun handleAuthorizationResult(
+        result: com.google.android.gms.auth.api.identity.AuthorizationResult
+    ) {
 
         val token = result.accessToken
 
@@ -512,7 +515,6 @@ class MainActivity : AppCompatActivity() {
                 statusText.text = "AUTO EXPOSURE"
 
             } catch (e: Exception) {
-
                 showMessage("Camera Error: ${e.message}")
             }
 
@@ -547,7 +549,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-        class FocusCircle(context: android.content.Context) : View(context) {
+    class FocusCircle(context: android.content.Context) : View(context) {
 
         private val paint = Paint().apply {
             color = Color.WHITE
