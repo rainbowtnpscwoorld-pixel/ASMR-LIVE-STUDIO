@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Matrix
+import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
@@ -20,7 +23,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.Camera
 import androidx.camera.core.FocusMeteringAction
-import androidx.camera.core.MeteringPoint
 import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -42,12 +44,12 @@ import java.io.IOException
 class MainActivity : AppCompatActivity() {
 
     private lateinit var previewView: TextureView
+    private lateinit var previewContainer: FrameLayout
     private lateinit var controls: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var youtubeStatus: TextView
     private lateinit var focusCircle: FocusCircle
-    private lateinit var startLiveButton: Button
-    private lateinit var stopLiveButton: Button
+    private lateinit var liveButton: Button
 
     private var camera: Camera? = null
     private var cameraSource: FocusCameraXSource? = null
@@ -61,6 +63,9 @@ class MainActivity : AppCompatActivity() {
     private var liveStreamId: String? = null
     private var rtmpAddress: String? = null
     private var streamKey: String? = null
+
+    private var isLiveStreaming = false
+    private var isConnecting = false
 
     private val youtubeScope =
         "https://www.googleapis.com/auth/youtube"
@@ -133,12 +138,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun createInterface() {
 
-        val root = FrameLayout(this)
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(Color.BLACK)
+
+        // CAMERA PREVIEW AREA
+
+        previewContainer = FrameLayout(this)
+        previewContainer.setBackgroundColor(Color.BLACK)
 
         previewView = TextureView(this)
 
-        root.addView(
+        previewContainer.addView(
             previewView,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -150,7 +161,7 @@ class MainActivity : AppCompatActivity() {
         focusCircle.isClickable = false
         focusCircle.isFocusable = false
 
-        root.addView(
+        previewContainer.addView(
             focusCircle,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -167,10 +178,15 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
+        previewView.addOnLayoutChangeListener {
+                _, _, _, _, _, _, _, _, _ ->
+            applyPreviewTransform()
+        }
+
         val topBar = LinearLayout(this)
         topBar.orientation = LinearLayout.HORIZONTAL
         topBar.gravity = Gravity.CENTER_VERTICAL
-        topBar.setPadding(8, 8, 8, 8)
+        topBar.setPadding(dp(8), dp(8), dp(8), dp(8))
 
         val hideButton = Button(this)
         hideButton.text = "HIDE"
@@ -191,11 +207,11 @@ class MainActivity : AppCompatActivity() {
         statusText.text = "CAMERA STARTING..."
         statusText.setTextColor(Color.WHITE)
         statusText.textSize = 14f
-        statusText.setPadding(12, 0, 0, 0)
+        statusText.setPadding(dp(12), 0, 0, 0)
 
         topBar.addView(statusText)
 
-        root.addView(
+        previewContainer.addView(
             topBar,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -204,10 +220,24 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
+        root.addView(
+            previewContainer,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
+
+        // BOTTOM CONTROLS
+
+        val controlsScroll = ScrollView(this)
+        controlsScroll.isFillViewport = false
+        controlsScroll.setBackgroundColor(0xCC000000.toInt())
+
         controls = LinearLayout(this)
         controls.orientation = LinearLayout.VERTICAL
-        controls.setPadding(12, 8, 12, 12)
-        controls.setBackgroundColor(0xCC000000.toInt())
+        controls.setPadding(dp(12), dp(8), dp(12), dp(8))
 
         // FOCUS BUTTONS
 
@@ -239,12 +269,12 @@ class MainActivity : AppCompatActivity() {
 
         focusRow.addView(
             lockButton,
-            LinearLayout.LayoutParams(0, -2, 1f)
+            LinearLayout.LayoutParams(0, dp(48), 1f)
         )
 
         focusRow.addView(
             autoButton,
-            LinearLayout.LayoutParams(0, -2, 1f)
+            LinearLayout.LayoutParams(0, dp(48), 1f)
         )
 
         controls.addView(focusRow)
@@ -336,7 +366,7 @@ class MainActivity : AppCompatActivity() {
         youtubeTitle.text = "YOUTUBE LIVE STUDIO"
         youtubeTitle.setTextColor(Color.WHITE)
         youtubeTitle.textSize = 17f
-        youtubeTitle.setPadding(0, 12, 0, 4)
+        youtubeTitle.setPadding(0, dp(10), 0, dp(4))
         controls.addView(youtubeTitle)
 
         youtubeStatus = TextView(this)
@@ -359,34 +389,111 @@ class MainActivity : AppCompatActivity() {
         }
         controls.addView(createLiveButton)
 
-        // START / STOP STREAMING
+        // SINGLE ROUND LIVE BUTTON
 
-        startLiveButton = Button(this)
-        startLiveButton.text = "START LIVE"
-        startLiveButton.isEnabled = false
-        startLiveButton.setOnClickListener {
-            startLiveStreaming()
-        }
-        controls.addView(startLiveButton)
+        val liveButtonContainer = LinearLayout(this)
+        liveButtonContainer.orientation = LinearLayout.HORIZONTAL
+        liveButtonContainer.gravity = Gravity.CENTER
+        liveButtonContainer.setPadding(0, dp(8), 0, dp(8))
 
-        stopLiveButton = Button(this)
-        stopLiveButton.text = "STOP LIVE"
-        stopLiveButton.isEnabled = false
-        stopLiveButton.setOnClickListener {
-            stopLiveStreaming()
+        liveButton = Button(this)
+        liveButton.text = "LIVE"
+        liveButton.textSize = 14f
+        liveButton.setTextColor(Color.WHITE)
+        liveButton.isEnabled = false
+
+        liveButton.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.RED)
         }
-        controls.addView(stopLiveButton)
+
+        liveButtonContainer.addView(
+            liveButton,
+            LinearLayout.LayoutParams(
+                dp(76),
+                dp(76)
+            )
+        )
+
+        liveButton.setOnClickListener {
+            if (isLiveStreaming) {
+                stopLiveStreaming()
+            } else if (!isConnecting) {
+                startLiveStreaming()
+            }
+        }
+
+        controls.addView(liveButtonContainer)
+
+        controlsScroll.addView(
+            controls,
+            ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         root.addView(
-            controls,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM
+            controlsScroll,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
 
         setContentView(root)
+    }
+
+    // PREVIEW CENTER CROP
+
+    private fun applyPreviewTransform() {
+
+        val width = previewView.width.toFloat()
+        val height = previewView.height.toFloat()
+
+        if (width <= 0f || height <= 0f) return
+
+        val source = RectF(
+            0f,
+            0f,
+            1280f,
+            720f
+        )
+
+        val destination = RectF(
+            0f,
+            0f,
+            width,
+            height
+        )
+
+        val matrix = Matrix()
+
+        matrix.setRectToRect(
+            source,
+            destination,
+            Matrix.ScaleToFit.CENTER
+        )
+
+        val fitWidth = 1280f *
+            minOf(width / 1280f, height / 720f)
+
+        val fitHeight = 720f *
+            minOf(width / 1280f, height / 720f)
+
+        val scale = maxOf(
+            width / fitWidth,
+            height / fitHeight
+        )
+
+        matrix.postScale(
+            scale,
+            scale,
+            width / 2f,
+            height / 2f
+        )
+
+        previewView.setTransform(matrix)
     }
 
     // ROOTENCODER SETUP
@@ -405,15 +512,23 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onConnectionStarted(url: String) {
                     runOnUiThread {
+                        isConnecting = true
+                        liveButton.text = "..."
+                        liveButton.isEnabled = false
                         statusText.text = "CONNECTING TO YOUTUBE..."
                     }
                 }
 
                 override fun onConnectionSuccess() {
                     runOnUiThread {
+                        isConnecting = false
+                        isLiveStreaming = true
+
+                        liveButton.text = "STOP"
+                        liveButton.isEnabled = true
+                        setLiveButtonColor(Color.rgb(0, 150, 70))
+
                         statusText.text = "RTMP CONNECTED"
-                        stopLiveButton.isEnabled = true
-                        startLiveButton.isEnabled = false
 
                         showMessage(
                             "RTMP connection successful. Check YouTube Studio."
@@ -423,9 +538,17 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onConnectionFailed(reason: String) {
                     runOnUiThread {
+                        isConnecting = false
+                        isLiveStreaming = false
+
+                        liveButton.text = "LIVE"
+                        liveButton.isEnabled =
+                            !rtmpAddress.isNullOrEmpty() &&
+                            !streamKey.isNullOrEmpty()
+
+                        setLiveButtonColor(Color.RED)
+
                         statusText.text = "STREAM CONNECTION FAILED"
-                        startLiveButton.isEnabled = true
-                        stopLiveButton.isEnabled = false
 
                         showMessage("Streaming error: $reason")
                     }
@@ -440,17 +563,29 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onDisconnect() {
                     runOnUiThread {
-                        statusText.text = "STREAM DISCONNECTED"
-                        startLiveButton.isEnabled =
+                        isConnecting = false
+                        isLiveStreaming = false
+
+                        liveButton.text = "LIVE"
+                        liveButton.isEnabled =
                             !rtmpAddress.isNullOrEmpty() &&
                             !streamKey.isNullOrEmpty()
 
-                        stopLiveButton.isEnabled = false
+                        setLiveButtonColor(Color.RED)
+
+                        statusText.text = "STREAM DISCONNECTED"
                     }
                 }
 
                 override fun onAuthError() {
                     runOnUiThread {
+                        isConnecting = false
+                        isLiveStreaming = false
+
+                        liveButton.text = "LIVE"
+                        liveButton.isEnabled = true
+                        setLiveButtonColor(Color.RED)
+
                         statusText.text = "STREAM AUTH ERROR"
                         showMessage("YouTube stream authentication error")
                     }
@@ -502,6 +637,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // LIVE BUTTON COLOR
+
+    private fun setLiveButtonColor(color: Int) {
+        liveButton.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+        }
+    }
+
     // START LIVE
 
     private fun startLiveStreaming() {
@@ -528,15 +672,19 @@ class MainActivity : AppCompatActivity() {
             val endpoint =
                 address.trimEnd('/') + "/" + key
 
-            startLiveButton.isEnabled = false
-            stopLiveButton.isEnabled = true
+            isConnecting = true
+            liveButton.text = "..."
+            liveButton.isEnabled = false
             statusText.text = "STARTING LIVE..."
 
             rtmpStream?.startStream(endpoint)
 
         } catch (e: Exception) {
-            startLiveButton.isEnabled = true
-            stopLiveButton.isEnabled = false
+            isConnecting = false
+            liveButton.text = "LIVE"
+            liveButton.isEnabled = true
+            setLiveButtonColor(Color.RED)
+
             statusText.text = "START LIVE FAILED"
             showMessage("Streaming error: ${e.message}")
         }
@@ -547,13 +695,10 @@ class MainActivity : AppCompatActivity() {
     private fun stopLiveStreaming() {
 
         try {
-            rtmpStream?.stopStream()
-
             statusText.text = "STOPPING LIVE..."
-            stopLiveButton.isEnabled = false
-            startLiveButton.isEnabled =
-                !rtmpAddress.isNullOrEmpty() &&
-                !streamKey.isNullOrEmpty()
+            liveButton.isEnabled = false
+
+            rtmpStream?.stopStream()
 
         } catch (e: Exception) {
             showMessage("Stop error: ${e.message}")
@@ -915,11 +1060,14 @@ class MainActivity : AppCompatActivity() {
                     youtubeStatus.text =
                         "Live Event Created Successfully"
 
-                    startLiveButton.isEnabled =
+                    liveButton.isEnabled =
                         streamingPrepared
 
+                    liveButton.text = "LIVE"
+                    setLiveButtonColor(Color.RED)
+
                     showMessage(
-                        "YouTube Live Event created. Press START LIVE to send video."
+                        "YouTube Live Event created. Press LIVE to send video."
                     )
                 }
 
@@ -1071,6 +1219,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     // GENERAL
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
 
     private fun showMessage(message: String) {
         Toast.makeText(
