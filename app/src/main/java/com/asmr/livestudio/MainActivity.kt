@@ -50,6 +50,8 @@ class MainActivity : AppCompatActivity() {
         "https://www.googleapis.com/auth/youtube"
 
     private val authorizationLauncher =
+    
+    private val authorizationLauncher =
         registerForActivityResult(
             ActivityResultContracts.StartIntentSenderForResult()
         ) { result ->
@@ -67,11 +69,13 @@ class MainActivity : AppCompatActivity() {
                     showMessage("Authorization failed: ${e.message}")
                 }
             } else {
-    youtubeStatus.text = "Authorization result: ${result.resultCode}"
-    showMessage(
-        "Result code: ${result.resultCode}, data: ${result.data != null}"
-    )
-}
+                youtubeStatus.text = "Authorization result: ${result.resultCode}"
+                showMessage(
+                    "Result code: ${result.resultCode}, data: ${result.data != null}"
+                )
+            }
+        }
+
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
