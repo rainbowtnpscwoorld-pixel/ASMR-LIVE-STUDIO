@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Matrix
-import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
@@ -48,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var controls: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var youtubeStatus: TextView
+    private lateinit var youtubeButton: Button
     private lateinit var focusCircle: FocusCircle
     private lateinit var liveButton: Button
 
@@ -89,17 +89,24 @@ class MainActivity : AppCompatActivity() {
                     youtubeStatus.text =
                         "Google API Error: ${e.statusCode}"
 
+                    youtubeButton.text = "YOUTUBE"
+                    youtubeButton.isEnabled = true
+
                     showMessage(
                         "Google Error: ${e.statusCode} ${e.statusMessage}"
                     )
 
                 } catch (e: Exception) {
                     youtubeStatus.text = "Authorization failed"
+                    youtubeButton.text = "YOUTUBE"
+                    youtubeButton.isEnabled = true
                     showMessage("${e.message}")
                 }
 
             } else {
                 youtubeStatus.text = "Authorization cancelled"
+                youtubeButton.text = "YOUTUBE"
+                youtubeButton.isEnabled = true
                 showMessage("Google returned no authorization data")
             }
         }
@@ -142,7 +149,7 @@ class MainActivity : AppCompatActivity() {
         root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(Color.BLACK)
 
-        // CAMERA PREVIEW AREA
+        // CAMERA PREVIEW
 
         previewContainer = FrameLayout(this)
         previewContainer.setBackgroundColor(Color.BLACK)
@@ -170,11 +177,9 @@ class MainActivity : AppCompatActivity() {
         )
 
         previewView.setOnTouchListener { _, event ->
-
             if (event.action == MotionEvent.ACTION_UP) {
                 focusAt(event.x, event.y)
             }
-
             true
         }
 
@@ -193,10 +198,8 @@ class MainActivity : AppCompatActivity() {
 
         hideButton.setOnClickListener {
             controlsVisible = !controlsVisible
-
             controls.visibility =
                 if (controlsVisible) View.VISIBLE else View.GONE
-
             hideButton.text =
                 if (controlsVisible) "HIDE" else "SHOW"
         }
@@ -260,10 +263,8 @@ class MainActivity : AppCompatActivity() {
         autoButton.setOnClickListener {
             camera?.cameraControl?.cancelFocusAndMetering()
             camera?.cameraControl?.setExposureCompensationIndex(0)
-
             focusCircle.resetFocusIndicator()
             statusText.text = "AUTO EXPOSURE"
-
             showMessage("Auto mode enabled")
         }
 
@@ -375,19 +376,18 @@ class MainActivity : AppCompatActivity() {
         youtubeStatus.textSize = 14f
         controls.addView(youtubeStatus)
 
-        val connectButton = Button(this)
-        connectButton.text = "CONNECT YOUTUBE"
-        connectButton.setOnClickListener {
-            connectYouTube()
-        }
-        controls.addView(connectButton)
+        // ONE YOUTUBE BUTTON FOR CONNECT AND CREATE EVENT
 
-        val createLiveButton = Button(this)
-        createLiveButton.text = "CREATE YOUTUBE LIVE EVENT"
-        createLiveButton.setOnClickListener {
-            showCreateLiveDialog()
+        youtubeButton = Button(this)
+        youtubeButton.text = "YOUTUBE"
+        youtubeButton.setOnClickListener {
+            if (youtubeAccessToken.isNullOrEmpty()) {
+                connectYouTube()
+            } else {
+                showCreateLiveDialog()
+            }
         }
-        controls.addView(createLiveButton)
+        controls.addView(youtubeButton)
 
         // SINGLE ROUND LIVE BUTTON
 
@@ -402,17 +402,11 @@ class MainActivity : AppCompatActivity() {
         liveButton.setTextColor(Color.WHITE)
         liveButton.isEnabled = false
 
-        liveButton.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.RED)
-        }
+        setLiveButtonColor(Color.RED)
 
         liveButtonContainer.addView(
             liveButton,
-            LinearLayout.LayoutParams(
-                dp(76),
-                dp(76)
-            )
+            LinearLayout.LayoutParams(dp(76), dp(76))
         )
 
         liveButton.setOnClickListener {
@@ -427,7 +421,7 @@ class MainActivity : AppCompatActivity() {
 
         controlsScroll.addView(
             controls,
-            ScrollView.LayoutParams(
+            ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
@@ -453,40 +447,13 @@ class MainActivity : AppCompatActivity() {
 
         if (width <= 0f || height <= 0f) return
 
-        val source = RectF(
-            0f,
-            0f,
-            1280f,
-            720f
-        )
-
-        val destination = RectF(
-            0f,
-            0f,
-            width,
-            height
+        val scale = maxOf(
+            width / 1280f,
+            height / 720f
         )
 
         val matrix = Matrix()
-
-        matrix.setRectToRect(
-            source,
-            destination,
-            Matrix.ScaleToFit.CENTER
-        )
-
-        val fitWidth = 1280f *
-            minOf(width / 1280f, height / 720f)
-
-        val fitHeight = 720f *
-            minOf(width / 1280f, height / 720f)
-
-        val scale = maxOf(
-            width / fitWidth,
-            height / fitHeight
-        )
-
-        matrix.postScale(
+        matrix.setScale(
             scale,
             scale,
             width / 2f,
@@ -523,13 +490,10 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         isConnecting = false
                         isLiveStreaming = true
-
                         liveButton.text = "STOP"
                         liveButton.isEnabled = true
                         setLiveButtonColor(Color.rgb(0, 150, 70))
-
                         statusText.text = "RTMP CONNECTED"
-
                         showMessage(
                             "RTMP connection successful. Check YouTube Studio."
                         )
@@ -540,16 +504,12 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         isConnecting = false
                         isLiveStreaming = false
-
                         liveButton.text = "LIVE"
                         liveButton.isEnabled =
                             !rtmpAddress.isNullOrEmpty() &&
                             !streamKey.isNullOrEmpty()
-
                         setLiveButtonColor(Color.RED)
-
                         statusText.text = "STREAM CONNECTION FAILED"
-
                         showMessage("Streaming error: $reason")
                     }
                 }
@@ -565,14 +525,11 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         isConnecting = false
                         isLiveStreaming = false
-
                         liveButton.text = "LIVE"
                         liveButton.isEnabled =
                             !rtmpAddress.isNullOrEmpty() &&
                             !streamKey.isNullOrEmpty()
-
                         setLiveButtonColor(Color.RED)
-
                         statusText.text = "STREAM DISCONNECTED"
                     }
                 }
@@ -581,11 +538,11 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         isConnecting = false
                         isLiveStreaming = false
-
                         liveButton.text = "LIVE"
-                        liveButton.isEnabled = true
+                        liveButton.isEnabled =
+                            !rtmpAddress.isNullOrEmpty() &&
+                            !streamKey.isNullOrEmpty()
                         setLiveButtonColor(Color.RED)
-
                         statusText.text = "STREAM AUTH ERROR"
                         showMessage("YouTube stream authentication error")
                     }
@@ -684,7 +641,6 @@ class MainActivity : AppCompatActivity() {
             liveButton.text = "LIVE"
             liveButton.isEnabled = true
             setLiveButtonColor(Color.RED)
-
             statusText.text = "START LIVE FAILED"
             showMessage("Streaming error: ${e.message}")
         }
@@ -697,7 +653,6 @@ class MainActivity : AppCompatActivity() {
         try {
             statusText.text = "STOPPING LIVE..."
             liveButton.isEnabled = false
-
             rtmpStream?.stopStream()
 
         } catch (e: Exception) {
@@ -710,6 +665,8 @@ class MainActivity : AppCompatActivity() {
     private fun connectYouTube() {
 
         youtubeStatus.text = "Connecting to Google..."
+        youtubeButton.text = "CONNECTING..."
+        youtubeButton.isEnabled = false
 
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(
@@ -736,6 +693,8 @@ class MainActivity : AppCompatActivity() {
 
                     } else {
                         youtubeStatus.text = "Authorization unavailable"
+                        youtubeButton.text = "YOUTUBE"
+                        youtubeButton.isEnabled = true
                         showMessage(
                             "Google returned no authorization intent"
                         )
@@ -748,6 +707,8 @@ class MainActivity : AppCompatActivity() {
             .addOnFailureListener { error ->
 
                 youtubeStatus.text = "Google connection failed"
+                youtubeButton.text = "YOUTUBE"
+                youtubeButton.isEnabled = true
 
                 if (error is ApiException) {
                     showMessage(
@@ -767,11 +728,15 @@ class MainActivity : AppCompatActivity() {
 
         if (token.isNullOrEmpty()) {
             youtubeStatus.text = "Access token not received"
+            youtubeButton.text = "YOUTUBE"
+            youtubeButton.isEnabled = true
             showMessage("Google did not return an access token")
             return
         }
 
         youtubeAccessToken = token
+        youtubeButton.text = "CHECKING..."
+        youtubeButton.isEnabled = false
         youtubeStatus.text = "Checking YouTube channel..."
 
         checkYouTubeChannel(token)
@@ -830,6 +795,9 @@ class MainActivity : AppCompatActivity() {
                             youtubeStatus.text =
                                 "Connected: $channelName"
 
+                            youtubeButton.text = "CREATE LIVE EVENT"
+                            youtubeButton.isEnabled = true
+
                             showMessage(
                                 "YouTube connected successfully!"
                             )
@@ -839,6 +807,8 @@ class MainActivity : AppCompatActivity() {
                         runOnUiThread {
                             youtubeStatus.text =
                                 "No YouTube channel found"
+                            youtubeButton.text = "YOUTUBE"
+                            youtubeButton.isEnabled = true
                         }
                     }
 
@@ -846,7 +816,8 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         youtubeStatus.text =
                             "YouTube API error: $responseCode"
-
+                        youtubeButton.text = "YOUTUBE"
+                        youtubeButton.isEnabled = true
                         showMessage(response)
                     }
                 }
@@ -854,6 +825,8 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     youtubeStatus.text = "Connection error"
+                    youtubeButton.text = "YOUTUBE"
+                    youtubeButton.isEnabled = true
                     showMessage(e.message ?: "Unknown error")
                 }
 
@@ -967,6 +940,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         youtubeStatus.text = "Creating YouTube Live Event..."
+        youtubeButton.isEnabled = false
+        youtubeButton.text = "CREATING..."
 
         Thread {
 
@@ -1060,9 +1035,10 @@ class MainActivity : AppCompatActivity() {
                     youtubeStatus.text =
                         "Live Event Created Successfully"
 
-                    liveButton.isEnabled =
-                        streamingPrepared
+                    youtubeButton.text = "CREATE LIVE EVENT"
+                    youtubeButton.isEnabled = true
 
+                    liveButton.isEnabled = streamingPrepared
                     liveButton.text = "LIVE"
                     setLiveButtonColor(Color.RED)
 
@@ -1076,6 +1052,9 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     youtubeStatus.text =
                         "Live Event Creation Failed"
+
+                    youtubeButton.text = "CREATE LIVE EVENT"
+                    youtubeButton.isEnabled = true
 
                     showMessage(
                         "YouTube Error: ${e.message}"
