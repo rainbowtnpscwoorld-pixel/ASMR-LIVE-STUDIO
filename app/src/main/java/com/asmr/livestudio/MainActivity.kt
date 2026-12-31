@@ -1721,10 +1721,10 @@ class MainActivity : AppCompatActivity() {
             isFillViewport = true
             addView(
                 chatMessagesView,
-                ScrollView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
+                FrameLayout.LayoutParams(
+    ViewGroup.LayoutParams.MATCH_PARENT,
+    ViewGroup.LayoutParams.WRAP_CONTENT
+)
             )
         }
 
