@@ -44,8 +44,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var controls: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var youtubeStatus: TextView
-
-    private var camera: Camera? = null
+    private lateinit var focusCircle: FocusCircle
     private var controlsVisible = true
     private var youtubeAccessToken: String? = null
 
