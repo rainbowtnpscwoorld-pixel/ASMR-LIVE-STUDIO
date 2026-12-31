@@ -1,3 +1,4 @@
+
 package com.asmr.livestudio
 
 import android.Manifest
@@ -65,6 +66,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var waveformView: AudioWaveformView
     private lateinit var spectrumView: AudioSpectrumView
     private lateinit var monitorButton: Button
+
+    // VIEWER COUNT ON CAMERA PREVIEW
+    private lateinit var previewViewerCount: TextView
+
+    private var previewViewerPolling = false
+    private var previewViewerRequestRunning = false
+
+    private val previewViewerRunnable = Runnable {
+        refreshPreviewViewerCount()
+    }
 
     private var camera: Camera? = null
     private var cameraSource: FocusCameraXSource? = null
@@ -223,6 +234,36 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+        )
+
+        // LIVE VIEWER COUNT OVERLAY
+
+        previewViewerCount = TextView(this).apply {
+            text = "LIVE  |  Viewers: --"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+
+            background = GradientDrawable().apply {
+                setColor(0xDD000000.toInt())
+                cornerRadius = dp(10).toFloat()
+            }
+
+            visibility = View.GONE
+        }
+
+        previewContainer.addView(
+            previewViewerCount,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
+            ).apply {
+                topMargin = dp(55)
+                rightMargin = dp(10)
+            }
         )
 
         val visualContainer = LinearLayout(this).apply {
@@ -541,6 +582,107 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
     }
 
+    // PREVIEW VIEWER COUNT - EVERY 3 SECONDS
+
+    private fun startPreviewViewerCount() {
+
+        stopPreviewViewerCount()
+
+        previewViewerPolling = true
+        previewViewerCount.visibility = View.VISIBLE
+        previewViewerCount.text = "LIVE  |  Viewers: Checking..."
+
+        refreshPreviewViewerCount()
+    }
+
+    private fun refreshPreviewViewerCount() {
+
+        if (!previewViewerPolling) return
+
+        if (previewViewerRequestRunning) return
+
+        val token = youtubeAccessToken
+        val broadcastId = liveBroadcastId
+
+        if (token.isNullOrEmpty() || broadcastId.isNullOrEmpty()) {
+            previewViewerCount.text = "LIVE  |  Viewers: --"
+            schedulePreviewViewerRefresh()
+            return
+        }
+
+        previewViewerRequestRunning = true
+
+        Thread {
+
+            var viewerText = "LIVE  |  Viewers: --"
+
+            try {
+
+                val url =
+                    "https://www.googleapis.com/youtube/v3/liveBroadcasts" +
+                    "?part=statistics&id=${encode(broadcastId)}"
+
+                val json = apiGet(url, token)
+                val items = json.optJSONArray("items") ?: JSONArray()
+
+                if (items.length() > 0) {
+
+                    val stats = items.getJSONObject(0)
+                        .optJSONObject("statistics")
+
+                    val viewers = stats
+                        ?.optString("concurrentViewers")
+                        ?.takeIf {
+                            !it.isNullOrBlank() && it != "null"
+                        }
+
+                    if (viewers != null) {
+                        viewerText = "LIVE  |  Viewers: $viewers"
+                    }
+                }
+
+            } catch (_: Exception) {
+                viewerText = "LIVE  |  Viewers: --"
+            }
+
+            runOnUiThread {
+
+                previewViewerRequestRunning = false
+
+                if (previewViewerPolling) {
+
+                    previewViewerCount.text = viewerText
+
+                    schedulePreviewViewerRefresh()
+                }
+            }
+
+        }.start()
+    }
+
+    private fun schedulePreviewViewerRefresh() {
+
+        if (!previewViewerPolling) return
+
+        mainHandler.removeCallbacks(previewViewerRunnable)
+
+        mainHandler.postDelayed(
+            previewViewerRunnable,
+            3000L
+        )
+    }
+
+    private fun stopPreviewViewerCount() {
+
+        previewViewerPolling = false
+
+        mainHandler.removeCallbacks(previewViewerRunnable)
+
+        if (::previewViewerCount.isInitialized) {
+            previewViewerCount.visibility = View.GONE
+        }
+    }
+
     // HIDE / SHOW
 
     private fun setControlsVisible(visible: Boolean) {
@@ -608,6 +750,10 @@ class MainActivity : AppCompatActivity() {
                             "RTMP CONNECTED - CHECK YOUTUBE"
 
                         monitorButton.isEnabled = true
+
+                        // START PREVIEW VIEWER COUNT
+                        startPreviewViewerCount()
+
                         showMessage(
                             "RTMP connected. Check YouTube Studio."
                         )
@@ -626,7 +772,10 @@ class MainActivity : AppCompatActivity() {
 
                         setLiveButtonColor(Color.RED)
                         statusText.text = "STREAM CONNECTION FAILED"
+
+                        stopPreviewViewerCount()
                         stopLiveMonitor()
+
                         showMessage("Streaming error: $reason")
                     }
                 }
@@ -650,6 +799,8 @@ class MainActivity : AppCompatActivity() {
 
                         setLiveButtonColor(Color.RED)
                         statusText.text = "STREAM DISCONNECTED"
+
+                        stopPreviewViewerCount()
                         stopLiveMonitor()
                     }
                 }
@@ -666,6 +817,8 @@ class MainActivity : AppCompatActivity() {
 
                         setLiveButtonColor(Color.RED)
                         statusText.text = "STREAM AUTH ERROR"
+
+                        stopPreviewViewerCount()
                         stopLiveMonitor()
 
                         showMessage(
@@ -1044,6 +1197,8 @@ class MainActivity : AppCompatActivity() {
 
             statusText.text = "START LIVE FAILED"
 
+            stopPreviewViewerCount()
+
             showMessage("Streaming error: ${e.message}")
         }
     }
@@ -1054,6 +1209,8 @@ class MainActivity : AppCompatActivity() {
 
             statusText.text = "STOPPING LIVE..."
             liveButton.isEnabled = false
+
+            stopPreviewViewerCount()
 
             rtmpStream?.stopStream()
 
@@ -1722,9 +1879,9 @@ class MainActivity : AppCompatActivity() {
             addView(
                 chatMessagesView,
                 FrameLayout.LayoutParams(
-    ViewGroup.LayoutParams.MATCH_PARENT,
-    ViewGroup.LayoutParams.WRAP_CONTENT
-)
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
             )
         }
 
@@ -2219,6 +2376,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
 
+        stopPreviewViewerCount()
         stopLiveMonitor()
 
         try {
