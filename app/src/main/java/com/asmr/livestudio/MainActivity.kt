@@ -1,4 +1,3 @@
-
 package com.asmr.livestudio
 
 import android.Manifest
@@ -11,7 +10,10 @@ import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.TextureView
@@ -38,11 +40,14 @@ import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.pedro.encoder.utils.gl.AspectRatioMode
 import com.pedro.library.rtmp.RtmpStream
 import org.json.JSONObject
+import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.time.Instant
 import java.io.IOException
+import java.io.ByteArrayOutputStream
+import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
 
@@ -59,6 +64,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var liveButton: Button
     private lateinit var waveformView: AudioWaveformView
     private lateinit var spectrumView: AudioSpectrumView
+    private lateinit var monitorButton: Button
 
     private var camera: Camera? = null
     private var cameraSource: FocusCameraXSource? = null
@@ -79,8 +85,33 @@ class MainActivity : AppCompatActivity() {
     private var isLiveStreaming = false
     private var isConnecting = false
 
+    private var selectedThumbnailUri: Uri? = null
+    private var thumbnailLabel: TextView? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var liveChatId: String? = null
+    private var chatNextPageToken: String? = null
+    private var chatPollingIntervalMs = 5000L
+    private var liveMonitorRunning = false
+    private var monitorDialog: AlertDialog? = null
+    private var chatMessagesView: TextView? = null
+    private var viewerCountView: TextView? = null
+    private val chatLines = ArrayDeque<String>()
+    private var lastViewerRefreshAt = 0L
+
     private val youtubeScope =
         "https://www.googleapis.com/auth/youtube"
+
+    private val thumbnailPicker =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) {
+                selectedThumbnailUri = uri
+                thumbnailLabel?.text = "Thumbnail selected: ${uri.lastPathSegment ?: "Gallery image"}"
+                showMessage("Thumbnail selected. It will be uploaded when the Live Event is created.")
+            } else {
+                showMessage("Thumbnail selection cancelled")
+            }
+        }
 
     private val authorizationLauncher =
         registerForActivityResult(
@@ -439,6 +470,22 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
+        monitorButton = Button(this).apply {
+            text = "LIVE CHAT / VIEWERS"
+            isEnabled = false
+            setOnClickListener {
+                showLiveMonitor()
+            }
+        }
+
+        controls.addView(
+            monitorButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(44)
+            )
+        )
+
         val liveButtonContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -560,6 +607,7 @@ class MainActivity : AppCompatActivity() {
                         statusText.text =
                             "RTMP CONNECTED - CHECK YOUTUBE"
 
+                        monitorButton.isEnabled = true
                         showMessage(
                             "RTMP connected. Check YouTube Studio."
                         )
@@ -578,6 +626,7 @@ class MainActivity : AppCompatActivity() {
 
                         setLiveButtonColor(Color.RED)
                         statusText.text = "STREAM CONNECTION FAILED"
+                        stopLiveMonitor()
                         showMessage("Streaming error: $reason")
                     }
                 }
@@ -601,6 +650,7 @@ class MainActivity : AppCompatActivity() {
 
                         setLiveButtonColor(Color.RED)
                         statusText.text = "STREAM DISCONNECTED"
+                        stopLiveMonitor()
                     }
                 }
 
@@ -616,6 +666,7 @@ class MainActivity : AppCompatActivity() {
 
                         setLiveButtonColor(Color.RED)
                         statusText.text = "STREAM AUTH ERROR"
+                        stopLiveMonitor()
 
                         showMessage(
                             "YouTube stream authentication error"
@@ -1249,8 +1300,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(descriptionInput)
 
         val privacySpinner = Spinner(this)
-
-        val options = listOf(
+        val privacyOptions = listOf(
             "Public",
             "Unlisted",
             "Private"
@@ -1259,10 +1309,60 @@ class MainActivity : AppCompatActivity() {
         privacySpinner.adapter = ArrayAdapter(
             this,
             android.R.layout.simple_spinner_dropdown_item,
-            options
+            privacyOptions
         )
 
         layout.addView(privacySpinner)
+
+        val audienceLabel = TextView(this).apply {
+            text = "Audience (required)"
+            setTextColor(Color.BLACK)
+            textSize = 14f
+            setPadding(0, dp(12), 0, dp(4))
+        }
+        layout.addView(audienceLabel)
+
+        val audienceSpinner = Spinner(this)
+        val audienceOptions = listOf(
+            "Select audience",
+            "Made for Kids",
+            "Not Made for Kids"
+        )
+
+        audienceSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            audienceOptions
+        )
+
+        layout.addView(audienceSpinner)
+
+        val thumbButton = Button(this).apply {
+            text = "SELECT THUMBNAIL FROM GALLERY"
+            setOnClickListener {
+                thumbnailPicker.launch("image/*")
+            }
+        }
+
+        layout.addView(
+            thumbButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(44)
+            )
+        )
+
+        thumbnailLabel = TextView(this).apply {
+            text = if (selectedThumbnailUri == null) {
+                "No thumbnail selected"
+            } else {
+                "A thumbnail is already selected"
+            }
+            setTextColor(Color.DKGRAY)
+            textSize = 12f
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        layout.addView(thumbnailLabel)
 
         val dialog = AlertDialog.Builder(this)
             .setTitle("Create YouTube Live")
@@ -1290,7 +1390,11 @@ class MainActivity : AppCompatActivity() {
                     if (title.length > 100) {
                         titleInput.error =
                             "Maximum 100 characters"
+                        return@setOnClickListener
+                    }
 
+                    if (audienceSpinner.selectedItemPosition == 0) {
+                        showMessage("Please select the audience setting")
                         return@setOnClickListener
                     }
 
@@ -1302,12 +1406,17 @@ class MainActivity : AppCompatActivity() {
                         else -> "private"
                     }
 
+                    val madeForKids =
+                        audienceSpinner.selectedItemPosition == 1
+
                     dialog.dismiss()
 
                     createYouTubeLiveEvent(
                         title,
                         description,
-                        privacy
+                        privacy,
+                        madeForKids,
+                        selectedThumbnailUri
                     )
                 }
         }
@@ -1320,7 +1429,9 @@ class MainActivity : AppCompatActivity() {
     private fun createYouTubeLiveEvent(
         title: String,
         description: String,
-        privacy: String
+        privacy: String,
+        madeForKids: Boolean,
+        thumbnailUri: Uri?
     ) {
 
         val token = youtubeAccessToken
@@ -1343,7 +1454,6 @@ class MainActivity : AppCompatActivity() {
                     put("snippet", JSONObject().apply {
                         put("title", title)
                         put("description", description)
-
                         put(
                             "scheduledStartTime",
                             Instant.now()
@@ -1354,6 +1464,7 @@ class MainActivity : AppCompatActivity() {
 
                     put("status", JSONObject().apply {
                         put("privacyStatus", privacy)
+                        put("selfDeclaredMadeForKids", madeForKids)
                     })
 
                     put("contentDetails", JSONObject().apply {
@@ -1424,6 +1535,21 @@ class MainActivity : AppCompatActivity() {
                 rtmpAddress = address
                 streamKey = key
 
+                var thumbnailMessage = ""
+                if (thumbnailUri != null) {
+                    try {
+                        uploadYouTubeThumbnail(
+                            broadcastId,
+                            thumbnailUri,
+                            token
+                        )
+                        thumbnailMessage = "\nThumbnail uploaded successfully."
+                    } catch (thumbError: Exception) {
+                        thumbnailMessage =
+                            "\nThumbnail upload failed: ${thumbError.message}"
+                    }
+                }
+
                 runOnUiThread {
 
                     youtubeStatus.text =
@@ -1437,10 +1563,11 @@ class MainActivity : AppCompatActivity() {
                     liveButton.isEnabled = streamingPrepared
                     liveButton.text = "LIVE"
 
+                    monitorButton.isEnabled = true
                     setLiveButtonColor(Color.RED)
 
                     showMessage(
-                        "Live Event created. Press LIVE to send video and audio."
+                        "Live Event created. Press LIVE to send video and audio.$thumbnailMessage"
                     )
                 }
 
@@ -1463,6 +1590,445 @@ class MainActivity : AppCompatActivity() {
             }
 
         }.start()
+    }
+
+    // UPLOAD THUMBNAIL TO YOUTUBE
+
+    private fun uploadYouTubeThumbnail(
+        videoId: String,
+        uri: Uri,
+        token: String
+    ) {
+        val mimeType = contentResolver.getType(uri)
+            ?: throw IOException("Cannot identify image type")
+
+        if (mimeType != "image/jpeg" && mimeType != "image/png") {
+            throw IOException("Choose a JPG or PNG image")
+        }
+
+        val imageBytes = contentResolver.openInputStream(uri)?.use { input ->
+            val output = ByteArrayOutputStream()
+            input.copyTo(output)
+            output.toByteArray()
+        } ?: throw IOException("Cannot read selected image")
+
+        if (imageBytes.size > 2 * 1024 * 1024) {
+            throw IOException("Thumbnail must be 2 MB or smaller")
+        }
+
+        val boundary = "----ASMRLiveStudio${UUID.randomUUID()}"
+        val url = URL(
+            "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encode(videoId)}"
+        )
+
+        val connection = url.openConnection() as HttpURLConnection
+
+        try {
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.connectTimeout = 30000
+            connection.readTimeout = 30000
+            connection.setRequestProperty(
+                "Authorization",
+                "Bearer $token"
+            )
+            connection.setRequestProperty(
+                "Content-Type",
+                "multipart/related; boundary=$boundary"
+            )
+
+            connection.outputStream.use { output ->
+                output.write("--$boundary\r\n".toByteArray(Charsets.UTF_8))
+                output.write(
+                    "Content-Type: application/json; charset=UTF-8\r\n\r\n"
+                        .toByteArray(Charsets.UTF_8)
+                )
+                output.write("{}\r\n".toByteArray(Charsets.UTF_8))
+
+                output.write("--$boundary\r\n".toByteArray(Charsets.UTF_8))
+                output.write(
+                    "Content-Type: $mimeType\r\n".toByteArray(Charsets.UTF_8)
+                )
+                output.write(
+                    "Content-Transfer-Encoding: binary\r\n\r\n"
+                        .toByteArray(Charsets.UTF_8)
+                )
+                output.write(imageBytes)
+                output.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+                output.flush()
+            }
+
+            val responseCode = connection.responseCode
+            val responseText =
+                if (responseCode in 200..299) {
+                    connection.inputStream.bufferedReader().use { it.readText() }
+                } else {
+                    connection.errorStream?.bufferedReader()?.use { it.readText() }
+                        ?: "HTTP Error $responseCode"
+                }
+
+            if (responseCode !in 200..299) {
+                throw IOException("Thumbnail API $responseCode: $responseText")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    // LIVE CHAT AND VIEWER MONITOR
+
+    private fun showLiveMonitor() {
+        if (youtubeAccessToken.isNullOrEmpty() || liveBroadcastId.isNullOrEmpty()) {
+            showMessage("Create a YouTube Live Event first")
+            return
+        }
+
+        if (!isLiveStreaming) {
+            showMessage("Start the LIVE stream first. Chat and viewer information may appear after YouTube makes the broadcast live.")
+            return
+        }
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(8))
+        }
+
+        viewerCountView = TextView(this).apply {
+            text = "Viewers: Checking..."
+            setTextColor(Color.BLACK)
+            textSize = 18f
+            setPadding(0, 0, 0, dp(10))
+        }
+        layout.addView(viewerCountView)
+
+        val chatHeading = TextView(this).apply {
+            text = "LIVE CHAT"
+            setTextColor(Color.BLACK)
+            textSize = 16f
+            setPadding(0, dp(4), 0, dp(5))
+        }
+        layout.addView(chatHeading)
+
+        chatMessagesView = TextView(this).apply {
+            text = "Connecting to YouTube Live Chat..."
+            setTextColor(Color.BLACK)
+            textSize = 14f
+            setTextIsSelectable(true)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+
+        val chatScroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(
+                chatMessagesView,
+                ScrollView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        layout.addView(
+            chatScroll,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(300)
+            )
+        )
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("YOUTUBE LIVE MONITOR")
+            .setView(layout)
+            .setPositiveButton("CLOSE", null)
+            .create()
+
+        monitorDialog = dialog
+        dialog.setOnDismissListener {
+            liveMonitorRunning = false
+            mainHandler.removeCallbacks(chatPollRunnable)
+            mainHandler.removeCallbacks(viewerPollRunnable)
+            monitorDialog = null
+            chatMessagesView = null
+            viewerCountView = null
+            chatNextPageToken = null
+            liveChatId = null
+        }
+
+        dialog.show()
+        startLiveMonitor()
+    }
+
+    private fun startLiveMonitor() {
+        if (liveMonitorRunning) return
+
+        liveMonitorRunning = true
+        chatNextPageToken = null
+        liveChatId = null
+        chatPollingIntervalMs = 5000L
+        chatLines.clear()
+        lastViewerRefreshAt = 0L
+
+        mainHandler.post {
+            chatMessagesView?.text = "Finding live chat..."
+            viewerCountView?.text = "Viewers: Checking..."
+        }
+
+        fetchLiveChatIdAndUpdate()
+    }
+
+    private fun fetchLiveChatIdAndUpdate() {
+        val token = youtubeAccessToken ?: return
+        val broadcastId = liveBroadcastId ?: return
+
+        Thread {
+            try {
+                val url =
+                    "https://www.googleapis.com/youtube/v3/liveBroadcasts" +
+                    "?part=snippet,statistics&id=${encode(broadcastId)}"
+
+                val json = apiGet(url, token)
+                val items = json.optJSONArray("items") ?: JSONArray()
+
+                if (items.length() == 0) {
+                    throw IOException("YouTube has not returned this broadcast yet")
+                }
+
+                val item = items.getJSONObject(0)
+                val snippet = item.optJSONObject("snippet")
+                val chatId = snippet?.optString("liveChatId")
+                    ?.takeIf { !it.isNullOrBlank() && it != "null" }
+
+                val stats = item.optJSONObject("statistics")
+                val viewers = stats?.optString("concurrentViewers")
+                    ?.takeIf { !it.isNullOrBlank() && it != "null" }
+
+                runOnUiThread {
+                    if (!liveMonitorRunning) return@runOnUiThread
+
+                    if (viewers != null) {
+                        viewerCountView?.text = "Viewers: $viewers"
+                    } else {
+                        viewerCountView?.text =
+                            "Viewers: Not available yet"
+                    }
+
+                    if (chatId != null) {
+                        liveChatId = chatId
+                        chatMessagesView?.text = "Live Chat connected. Waiting for messages..."
+                        scheduleChatPoll(0L)
+                    } else {
+                        chatMessagesView?.text =
+                            "Live Chat is not available yet. It may appear after YouTube changes the broadcast to LIVE."
+                        scheduleChatPoll(15000L)
+                    }
+
+                    lastViewerRefreshAt = System.currentTimeMillis()
+                    scheduleViewerRefresh()
+                }
+
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (liveMonitorRunning) {
+                        chatMessagesView?.text =
+                            "Monitor error: ${e.message}\nRetrying..."
+                        scheduleChatPoll(15000L)
+                        scheduleViewerRefresh()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun scheduleChatPoll(delayMs: Long) {
+        if (!liveMonitorRunning) return
+        mainHandler.removeCallbacks(chatPollRunnable)
+        mainHandler.postDelayed(
+            chatPollRunnable,
+            delayMs.coerceAtLeast(0L)
+        )
+    }
+
+    private val chatPollRunnable = Runnable {
+        if (!liveMonitorRunning) return@Runnable
+
+        val chatId = liveChatId
+        val token = youtubeAccessToken
+
+        if (chatId == null || token == null) {
+            fetchLiveChatIdAndUpdate()
+            return@Runnable
+        }
+
+        Thread {
+            try {
+                val urlBuilder = StringBuilder(
+                    "https://www.googleapis.com/youtube/v3/liveChat/messages" +
+                    "?part=snippet,authorDetails" +
+                    "&liveChatId=${encode(chatId)}" +
+                    "&maxResults=200"
+                )
+
+                val pageToken = chatNextPageToken
+                if (!pageToken.isNullOrEmpty()) {
+                    urlBuilder.append("&pageToken=${encode(pageToken)}")
+                }
+
+                val json = apiGet(urlBuilder.toString(), token)
+                val items = json.optJSONArray("items") ?: JSONArray()
+                val newLines = mutableListOf<String>()
+
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    val author = item.optJSONObject("authorDetails")
+                        ?.optString("displayName", "Viewer") ?: "Viewer"
+                    val message = item.optJSONObject("snippet")
+                        ?.optString("displayMessage", "") ?: ""
+
+                    if (message.isNotBlank()) {
+                        newLines.add("$author: $message")
+                    }
+                }
+
+                val nextToken = json.optString("nextPageToken")
+                    .takeIf { it.isNotBlank() && it != "null" }
+
+                val interval = json.optLong("pollingIntervalMillis", 5000L)
+                    .coerceIn(1000L, 60000L)
+
+                runOnUiThread {
+                    if (!liveMonitorRunning) return@runOnUiThread
+
+                    chatNextPageToken = nextToken
+                    chatPollingIntervalMs = interval
+
+                    newLines.forEach { chatLines.addLast(it) }
+                    while (chatLines.size > 100) {
+                        chatLines.removeFirst()
+                    }
+
+                    if (chatLines.isNotEmpty()) {
+                        chatMessagesView?.text = chatLines.joinToString("\n\n")
+                    } else if (chatMessagesView?.text?.startsWith("Live Chat connected") != true) {
+                        chatMessagesView?.text = "No chat messages yet."
+                    }
+
+                    scheduleChatPoll(chatPollingIntervalMs)
+                }
+
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (liveMonitorRunning) {
+                        chatMessagesView?.text =
+                            "Chat refresh error: ${e.message}\nWill retry."
+                        scheduleChatPoll(chatPollingIntervalMs.coerceAtLeast(5000L))
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun scheduleViewerRefresh() {
+        if (!liveMonitorRunning) return
+        mainHandler.removeCallbacks(viewerPollRunnable)
+        mainHandler.postDelayed(viewerPollRunnable, 20000L)
+    }
+
+    private val viewerPollRunnable = Runnable {
+        if (!liveMonitorRunning) return@Runnable
+
+        val token = youtubeAccessToken
+        val broadcastId = liveBroadcastId
+
+        if (token == null || broadcastId == null) return@Runnable
+
+        Thread {
+            try {
+                val url =
+                    "https://www.googleapis.com/youtube/v3/liveBroadcasts" +
+                    "?part=statistics&id=${encode(broadcastId)}"
+
+                val json = apiGet(url, token)
+                val items = json.optJSONArray("items") ?: JSONArray()
+                val viewerText = if (items.length() > 0) {
+                    val stats = items.getJSONObject(0)
+                        .optJSONObject("statistics")
+                    stats?.optString("concurrentViewers")
+                        ?.takeIf { !it.isNullOrBlank() && it != "null" }
+                        ?.let { "Viewers: $it" }
+                        ?: "Viewers: Not available yet"
+                } else {
+                    "Viewers: Not available yet"
+                }
+
+                runOnUiThread {
+                    if (liveMonitorRunning) {
+                        viewerCountView?.text = viewerText
+                        scheduleViewerRefresh()
+                    }
+                }
+
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (liveMonitorRunning) {
+                        viewerCountView?.text = "Viewers: Refresh failed"
+                        scheduleViewerRefresh()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun stopLiveMonitor() {
+        liveMonitorRunning = false
+        mainHandler.removeCallbacks(chatPollRunnable)
+        mainHandler.removeCallbacks(viewerPollRunnable)
+        chatNextPageToken = null
+        liveChatId = null
+
+        val dialogToClose = monitorDialog
+        monitorDialog = null
+        chatMessagesView = null
+        viewerCountView = null
+        dialogToClose?.dismiss()
+    }
+
+    // YOUTUBE API GET
+
+    private fun apiGet(
+        urlString: String,
+        token: String
+    ): JSONObject {
+        val connection =
+            URL(urlString).openConnection() as HttpURLConnection
+
+        try {
+            connection.requestMethod = "GET"
+            connection.setRequestProperty(
+                "Authorization",
+                "Bearer $token"
+            )
+            connection.connectTimeout = 20000
+            connection.readTimeout = 20000
+
+            val responseCode = connection.responseCode
+            val responseText =
+                if (responseCode in 200..299) {
+                    connection.inputStream.bufferedReader().use { it.readText() }
+                } else {
+                    connection.errorStream?.bufferedReader()?.use { it.readText() }
+                        ?: "HTTP Error: $responseCode"
+                }
+
+            if (responseCode !in 200..299) {
+                throw IOException(
+                    "YouTube API Error $responseCode: $responseText"
+                )
+            }
+
+            return JSONObject(responseText)
+        } finally {
+            connection.disconnect()
+        }
     }
 
     // YOUTUBE API POST
@@ -1652,6 +2218,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+
+        stopLiveMonitor()
 
         try {
             rtmpStream?.stopStream()
