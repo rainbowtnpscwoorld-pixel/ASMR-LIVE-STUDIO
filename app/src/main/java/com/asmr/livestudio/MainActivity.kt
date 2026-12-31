@@ -253,7 +253,7 @@ class MainActivity : AppCompatActivity() {
             camera?.cameraControl?.cancelFocusAndMetering()
             camera?.cameraControl?.setExposureCompensationIndex(0)
 
-            focusCircle.clearFocus()
+            focusCircle.resetFocusIndicator()
 
             statusText.text = "AUTO EXPOSURE"
 
@@ -1051,7 +1051,9 @@ class MainActivity : AppCompatActivity() {
             invalidate()
         }
 
-        fun clearFocus() {
+        // RENAMED TO AVOID ANDROID VIEW METHOD CONFLICT
+
+        fun resetFocusIndicator() {
             focusState = "HIDDEN"
             invalidate()
         }
