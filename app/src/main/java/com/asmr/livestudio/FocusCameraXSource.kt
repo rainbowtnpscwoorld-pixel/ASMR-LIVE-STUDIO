@@ -1,4 +1,3 @@
-
 package com.asmr.livestudio
 
 import android.content.Context
@@ -16,10 +15,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import com.pedro.encoder.input.sources.video.Camera2Source
 import com.pedro.encoder.input.sources.video.VideoSource
-import com.pedro.encoder.input.video.Camera2ResolutionCalculator.getOptimalResolution
-import com.pedro.encoder.input.video.CameraHelper
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class FocusCameraXSource(
@@ -28,21 +25,30 @@ class FocusCameraXSource(
 
     private val lifecycleRegistry = LifecycleRegistry(this)
 
-    private val cameraProviderFuture =
-        ProcessCameraProvider.getInstance(context)
-
-    private val cameraProvider =
-        cameraProviderFuture.get()
+    override val lifecycle: Lifecycle
+        get() = lifecycleRegistry
 
     @Volatile
     var camera: Camera? = null
         private set
 
-    private var preview = Preview.Builder().build()
+    @Volatile
+    private var running = false
 
-    private var facing = CameraSelector.LENS_FACING_BACK
+    @Volatile
+    private var released = false
 
-    private var surface: Surface? = null
+    private var cameraProvider: ProcessCameraProvider? = null
+    private var preview: Preview? = null
+    private var cameraSurface: Surface? = null
+    private var inputTexture: SurfaceTexture? = null
+
+    private val mainExecutor = ContextCompat.getMainExecutor(context)
+
+    private val surfaceExecutor: ExecutorService =
+        Executors.newSingleThreadExecutor()
+
+    private var lensFacing = CameraSelector.LENS_FACING_BACK
 
     override fun create(
         width: Int,
@@ -50,135 +56,209 @@ class FocusCameraXSource(
         fps: Int,
         rotation: Int
     ): Boolean {
+        if (released) return false
 
-        val cameraFacing =
-            if (facing == CameraSelector.LENS_FACING_BACK) {
-                CameraHelper.Facing.BACK
-            } else {
-                CameraHelper.Facing.FRONT
-            }
-
-        val optimalResolution = getOptimalResolution(
-            Size(width, height),
-            getCameraResolutions(cameraFacing).toTypedArray()
-        )
-
-        preview = Preview.Builder()
-            .setTargetFrameRate(Range(fps, fps))
-            .setResolutionSelector(
-                ResolutionSelector.Builder()
-                    .setResolutionStrategy(
-                        ResolutionStrategy(
-                            optimalResolution,
-                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
-                        )
+        return try {
+            val selector = ResolutionSelector.Builder()
+                .setResolutionStrategy(
+                    ResolutionStrategy(
+                        Size(width, height),
+                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
                     )
-                    .build()
-            )
-            .build()
+                )
+                .build()
 
-        lifecycleRegistry.handleLifecycleEvent(
-            Lifecycle.Event.ON_CREATE
-        )
+            preview = Preview.Builder()
+                .setTargetFrameRate(Range(fps, fps))
+                .setResolutionSelector(selector)
+                .build()
 
-        return true
+            true
+        } catch (e: Exception) {
+            preview = null
+            false
+        }
     }
 
     override fun start(surfaceTexture: SurfaceTexture) {
+        if (released) return
 
-        val cameraFacing =
-            if (facing == CameraSelector.LENS_FACING_BACK) {
-                CameraHelper.Facing.BACK
-            } else {
-                CameraHelper.Facing.FRONT
-            }
+        inputTexture = surfaceTexture
 
-        val optimalResolution = getOptimalResolution(
-            Size(width, height),
-            getCameraResolutions(cameraFacing).toTypedArray()
-        )
-
-        surfaceTexture.setDefaultBufferSize(
-            optimalResolution.width,
-            optimalResolution.height
-        )
-
-        this.surfaceTexture = surfaceTexture
-
-        lifecycleRegistry.handleLifecycleEvent(
-            Lifecycle.Event.ON_START
-        )
-
-        cameraProviderFuture.addListener({
+        mainExecutor.execute {
+            if (released) return@execute
 
             try {
-                val selector = CameraSelector.Builder()
-                    .requireLensFacing(facing)
-                    .build()
-
-                preview.setSurfaceProvider { request ->
-
-                    val cameraSurface = Surface(surfaceTexture)
-
-                    request.provideSurface(
-                        cameraSurface,
-                        Executors.newSingleThreadExecutor()
-                    ) {
-                    }
-
-                    surface = cameraSurface
+                if (lifecycleRegistry.currentState ==
+                    Lifecycle.State.DESTROYED
+                ) {
+                    return@execute
                 }
 
-                camera = cameraProvider.bindToLifecycle(
-                    this,
-                    selector,
-                    preview
-                )
+                if (lifecycleRegistry.currentState ==
+                    Lifecycle.State.INITIALIZED
+                ) {
+                    lifecycleRegistry.handleLifecycleEvent(
+                        Lifecycle.Event.ON_CREATE
+                    )
+                }
+
+                if (lifecycleRegistry.currentState ==
+                    Lifecycle.State.CREATED
+                ) {
+                    lifecycleRegistry.handleLifecycleEvent(
+                        Lifecycle.Event.ON_START
+                    )
+                }
+
+                if (preview == null) {
+                    preview = Preview.Builder().build()
+                }
+
+                val texture = surfaceTexture
+                val previewUseCase = preview ?: return@execute
+
+                texture.setDefaultBufferSize(width, height)
+
+                previewUseCase.setSurfaceProvider { request ->
+
+                    val surface = Surface(texture)
+                    cameraSurface = surface
+
+                    request.provideSurface(
+                        surface,
+                        surfaceExecutor
+                    ) {
+                        if (cameraSurface === surface) {
+                            cameraSurface = null
+                        }
+                        surface.release()
+                    }
+                }
+
+                val providerFuture =
+                    ProcessCameraProvider.getInstance(context)
+
+                providerFuture.addListener({
+
+                    if (released) return@addListener
+
+                    try {
+                        val provider = providerFuture.get()
+                        cameraProvider = provider
+
+                        provider.unbind(previewUseCase)
+
+                        val selector = CameraSelector.Builder()
+                            .requireLensFacing(lensFacing)
+                            .build()
+
+                        camera = provider.bindToLifecycle(
+                            this,
+                            selector,
+                            previewUseCase
+                        )
+
+                        running = true
+
+                    } catch (e: Exception) {
+                        camera = null
+                        running = false
+                    }
+
+                }, mainExecutor)
 
             } catch (e: Exception) {
                 camera = null
+                running = false
             }
-
-        }, ContextCompat.getMainExecutor(context))
+        }
     }
 
     override fun stop() {
+        mainExecutor.execute {
+            running = false
 
-        lifecycleRegistry.handleLifecycleEvent(
-            Lifecycle.Event.ON_STOP
-        )
+            try {
+                val provider = cameraProvider
+                val useCase = preview
 
-        camera?.let {
-
-            cameraProvider.unbindAll()
+                if (provider != null && useCase != null) {
+                    provider.unbind(useCase)
+                }
+            } catch (_: Exception) {
+            }
 
             camera = null
 
-            surface?.release()
-            surface = null
+            cameraSurface?.let {
+                try {
+                    it.release()
+                } catch (_: Exception) {
+                }
+            }
+
+            cameraSurface = null
+
+            if (lifecycleRegistry.currentState ==
+                Lifecycle.State.STARTED
+            ) {
+                lifecycleRegistry.handleLifecycleEvent(
+                    Lifecycle.Event.ON_STOP
+                )
+            }
         }
     }
 
     override fun release() {
+        if (released) return
+        released = true
 
-        lifecycleRegistry.handleLifecycleEvent(
-            Lifecycle.Event.ON_DESTROY
-        )
+        mainExecutor.execute {
+            running = false
+
+            try {
+                val provider = cameraProvider
+                val useCase = preview
+
+                if (provider != null && useCase != null) {
+                    provider.unbind(useCase)
+                }
+            } catch (_: Exception) {
+            }
+
+            camera = null
+
+            cameraSurface?.let {
+                try {
+                    it.release()
+                } catch (_: Exception) {
+                }
+            }
+
+            cameraSurface = null
+            inputTexture = null
+            preview = null
+
+            if (lifecycleRegistry.currentState !=
+                Lifecycle.State.DESTROYED
+            ) {
+                if (lifecycleRegistry.currentState ==
+                    Lifecycle.State.STARTED
+                ) {
+                    lifecycleRegistry.handleLifecycleEvent(
+                        Lifecycle.Event.ON_STOP
+                    )
+                }
+
+                lifecycleRegistry.handleLifecycleEvent(
+                    Lifecycle.Event.ON_DESTROY
+                )
+            }
+
+            surfaceExecutor.shutdown()
+        }
     }
 
-    override fun isRunning(): Boolean {
-        return camera != null
-    }
-
-    fun getCameraResolutions(
-        facing: CameraHelper.Facing
-    ): List<Size> {
-
-        val camera2 = Camera2Source(context)
-
-        return camera2.getCameraResolutions(facing)
-    }
-
-    override val lifecycle: Lifecycle
-        get() = lifecycleRegistry
+    override fun isRunning(): Boolean = running
 }
