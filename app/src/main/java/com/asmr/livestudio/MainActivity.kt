@@ -252,7 +252,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // BOTTOM CAMERA CONTROLS
+        // BOTTOM CONTROLS
 
         val controlsScroll = ScrollView(this)
         controlsScroll.isFillViewport = false
@@ -263,7 +263,7 @@ class MainActivity : AppCompatActivity() {
         controls.orientation = LinearLayout.VERTICAL
         controls.setPadding(dp(10), dp(6), dp(10), dp(8))
 
-        // FOCUS BUTTONS
+        // FOCUS CONTROLS
 
         val focusRow = LinearLayout(this)
         focusRow.orientation = LinearLayout.HORIZONTAL
@@ -282,11 +282,17 @@ class MainActivity : AppCompatActivity() {
         autoButton.text = "AUTO"
 
         autoButton.setOnClickListener {
+
             camera?.cameraControl?.cancelFocusAndMetering()
-            camera?.cameraControl?.setExposureCompensationIndex(0)
+
+            camera?.cameraControl
+                ?.setExposureCompensationIndex(0)
+
             focusCircle.resetFocusIndicator()
-            statusText.text = "AUTO EXPOSURE"
-            showMessage("Auto mode enabled")
+
+            statusText.text = "AUTO FOCUS + AUTO EXPOSURE"
+
+            showMessage("Automatic camera mode enabled")
         }
 
         focusRow.addView(
@@ -301,94 +307,13 @@ class MainActivity : AppCompatActivity() {
 
         controls.addView(focusRow)
 
-        // EXPOSURE
-
-        val exposureLabel = TextView(this)
-        exposureLabel.text = "EXPOSURE"
-        exposureLabel.setTextColor(Color.WHITE)
-        controls.addView(exposureLabel)
-
-        val exposureSeek = SeekBar(this)
-        exposureSeek.max = 24
-        controls.addView(exposureSeek)
-
-        exposureSeek.setOnSeekBarChangeListener(
-            object : SeekBar.OnSeekBarChangeListener {
-
-                override fun onProgressChanged(
-                    seekBar: SeekBar?,
-                    progress: Int,
-                    fromUser: Boolean
-                ) {
-                    if (!fromUser) return
-
-                    val range = camera?.cameraInfo
-                        ?.exposureState
-                        ?.exposureCompensationRange ?: return
-
-                    val steps = range.upper - range.lower
-                    if (steps <= 0) return
-
-                    val index =
-                        range.lower + (steps * progress / 24)
-
-                    camera?.cameraControl
-                        ?.setExposureCompensationIndex(index)
-
-                    statusText.text = "EXPOSURE: $index"
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-            }
-        )
-
-        // ZOOM
-
-        val zoomLabel = TextView(this)
-        zoomLabel.text = "ZOOM: 1.0x"
-        zoomLabel.setTextColor(Color.WHITE)
-        controls.addView(zoomLabel)
-
-        val zoomSeek = SeekBar(this)
-        zoomSeek.max = 100
-        controls.addView(zoomSeek)
-
-        zoomSeek.setOnSeekBarChangeListener(
-            object : SeekBar.OnSeekBarChangeListener {
-
-                override fun onProgressChanged(
-                    seekBar: SeekBar?,
-                    progress: Int,
-                    fromUser: Boolean
-                ) {
-                    if (!fromUser) return
-
-                    val state = camera?.cameraInfo
-                        ?.zoomState?.value ?: return
-
-                    val ratio = state.minZoomRatio +
-                        (state.maxZoomRatio - state.minZoomRatio) *
-                        progress / 100f
-
-                    camera?.cameraControl?.setZoomRatio(ratio)
-
-                    zoomLabel.text =
-                        "ZOOM: %.1fx".format(ratio)
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-            }
-        )
-
-        // YOUTUBE
+        // YOUTUBE SECTION
 
         val youtubeTitle = TextView(this)
         youtubeTitle.text = "YOUTUBE LIVE STUDIO"
         youtubeTitle.setTextColor(Color.WHITE)
         youtubeTitle.textSize = 16f
-        youtubeTitle.setPadding(0, dp(6), 0, dp(3))
+        youtubeTitle.setPadding(0, dp(10), 0, dp(4))
         controls.addView(youtubeTitle)
 
         youtubeStatus = TextView(this)
@@ -421,7 +346,7 @@ class MainActivity : AppCompatActivity() {
         val liveButtonContainer = LinearLayout(this)
         liveButtonContainer.orientation = LinearLayout.HORIZONTAL
         liveButtonContainer.gravity = Gravity.CENTER
-        liveButtonContainer.setPadding(0, dp(4), 0, dp(4))
+        liveButtonContainer.setPadding(0, dp(5), 0, dp(5))
 
         liveButton = Button(this)
         liveButton.text = "LIVE"
@@ -502,9 +427,10 @@ class MainActivity : AppCompatActivity() {
                         liveButton.text = "STOP"
                         liveButton.isEnabled = true
                         setLiveButtonColor(Color.rgb(0, 150, 70))
-                        statusText.text = "RTMP CONNECTED"
+                        statusText.text =
+                            "RTMP CONNECTED - CHECK YOUTUBE"
                         showMessage(
-                            "RTMP connected. Check YouTube Studio."
+                            "RTMP connected. YouTube Auto Start is enabled. Check YouTube Studio."
                         )
                     }
                 }
@@ -526,7 +452,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onNewBitrate(bitrate: Long) {
                     runOnUiThread {
                         statusText.text =
-                            "LIVE - ${bitrate / 1000} kbps"
+                            "RTMP - ${bitrate / 1000} kbps"
                     }
                 }
 
@@ -573,10 +499,7 @@ class MainActivity : AppCompatActivity() {
 
             rtmpStream = stream
 
-            // PORTRAIT OUTPUT:
-            // Encoder base size: 1280 x 720
-            // Rotation: 90 degrees
-            // Final video orientation: 720 x 1280
+            // KEEP EXISTING WORKING PORTRAIT SETTINGS
 
             val videoReady = stream.prepareVideo(
                 1280,
@@ -595,22 +518,14 @@ class MainActivity : AppCompatActivity() {
             if (!videoReady || !audioReady) {
                 statusText.text = "STREAM PREPARATION FAILED"
                 showMessage(
-                    "Portrait camera or microphone preparation failed"
+                    "Camera or microphone preparation failed"
                 )
                 return
             }
 
-            // IMPORTANT:
-            // Fill mode makes the preview cover the available screen.
-            // It crops edges when required instead of stretching the image.
-
             stream.getGlInterface().setAspectRatioMode(
                 AspectRatioMode.Fill
             )
-
-            // IMPORTANT:
-            // Wait for TextureView surface and its actual dimensions.
-            // RootEncoder automatically starts preview when surface is ready.
 
             stream.startPreview(previewView, true)
 
@@ -988,8 +903,8 @@ class MainActivity : AppCompatActivity() {
                     })
 
                     put("contentDetails", JSONObject().apply {
-                        put("enableAutoStart", false)
-                        put("enableAutoStop", false)
+                        put("enableAutoStart", true)
+                        put("enableAutoStop", true)
                         put("enableDvr", true)
                         put("recordFromStart", true)
                     })
@@ -1068,7 +983,7 @@ class MainActivity : AppCompatActivity() {
                     setLiveButtonColor(Color.RED)
 
                     showMessage(
-                        "YouTube Live Event created. Press LIVE to send video."
+                        "Live Event created. Press LIVE to send video and audio."
                     )
                 }
 
@@ -1163,7 +1078,7 @@ class MainActivity : AppCompatActivity() {
         return URLEncoder.encode(value, "UTF-8")
     }
 
-    // FOCUS LOCK
+    // TOUCH FOCUS AND AE LOCK
 
     private fun focusAt(x: Float, y: Float) {
 
@@ -1208,7 +1123,7 @@ class MainActivity : AppCompatActivity() {
 
                 if (result.isFocusSuccessful) {
                     focusCircle.showLocked(x, y)
-                    statusText.text = "FOCUS LOCKED"
+                    statusText.text = "FOCUS LOCKED + AE"
                 } else {
                     focusCircle.showFailed(x, y)
                     statusText.text = "FOCUS NOT CONFIRMED"
@@ -1270,7 +1185,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    // FOCUS CIRCLE
+    // FOCUS INDICATOR
 
     class FocusCircle(context: Context) : View(context) {
 
