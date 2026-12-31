@@ -114,9 +114,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        requestedOrientation =
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
 
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        )
 
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility =
@@ -154,7 +157,7 @@ class MainActivity : AppCompatActivity() {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    // FULL SCREEN CAMERA INTERFACE
+    // FULL SCREEN PORTRAIT CAMERA INTERFACE
 
     private fun createInterface() {
 
@@ -166,12 +169,13 @@ class MainActivity : AppCompatActivity() {
 
         previewView = TextureView(this)
 
-        previewView.layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
+        previewContainer.addView(
+            previewView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
         )
-
-        previewContainer.addView(previewView)
 
         focusCircle = FocusCircle(this)
         focusCircle.isClickable = false
@@ -200,7 +204,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // TOP BAR
+        // TOP STATUS BAR
 
         val topBar = LinearLayout(this)
         topBar.orientation = LinearLayout.HORIZONTAL
@@ -215,6 +219,7 @@ class MainActivity : AppCompatActivity() {
             controlsVisible = !controlsVisible
             controls.visibility =
                 if (controlsVisible) View.VISIBLE else View.GONE
+
             hideButton.text =
                 if (controlsVisible) "HIDE" else "SHOW"
         }
@@ -245,7 +250,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // BOTTOM OVERLAY CONTROLS
+        // BOTTOM CAMERA CONTROLS
 
         val controlsScroll = ScrollView(this)
         controlsScroll.isFillViewport = false
@@ -256,7 +261,7 @@ class MainActivity : AppCompatActivity() {
         controls.orientation = LinearLayout.VERTICAL
         controls.setPadding(dp(10), dp(6), dp(10), dp(8))
 
-        // FOCUS
+        // FOCUS BUTTONS
 
         val focusRow = LinearLayout(this)
         focusRow.orientation = LinearLayout.HORIZONTAL
@@ -472,7 +477,7 @@ class MainActivity : AppCompatActivity() {
         if (streamingPrepared) return
 
         try {
-            statusText.text = "PREPARING CAMERA..."
+            statusText.text = "PREPARING PORTRAIT CAMERA..."
 
             val source = FocusCameraXSource(this)
             cameraSource = source
@@ -497,7 +502,7 @@ class MainActivity : AppCompatActivity() {
                         setLiveButtonColor(Color.rgb(0, 150, 70))
                         statusText.text = "RTMP CONNECTED"
                         showMessage(
-                            "RTMP connection successful. Check YouTube Studio."
+                            "RTMP connected. Check YouTube Studio."
                         )
                     }
                 }
@@ -566,9 +571,11 @@ class MainActivity : AppCompatActivity() {
 
             rtmpStream = stream
 
+            // PORTRAIT VIDEO: 720 x 1280
+
             val videoReady = stream.prepareVideo(
-                1280,
                 720,
+                1280,
                 2500000,
                 30
             )
@@ -581,14 +588,16 @@ class MainActivity : AppCompatActivity() {
 
             if (!videoReady || !audioReady) {
                 statusText.text = "STREAM PREPARATION FAILED"
-                showMessage("Camera or microphone preparation failed")
+                showMessage(
+                    "Portrait camera or microphone preparation failed"
+                )
                 return
             }
 
             stream.startPreview(previewView)
 
             streamingPrepared = true
-            statusText.text = "CAMERA READY"
+            statusText.text = "PORTRAIT CAMERA READY"
 
         } catch (e: Exception) {
             statusText.text = "CAMERA SETUP ERROR"
@@ -645,6 +654,8 @@ class MainActivity : AppCompatActivity() {
             showMessage("Streaming error: ${e.message}")
         }
     }
+
+    // STOP LIVE
 
     private fun stopLiveStreaming() {
         try {
