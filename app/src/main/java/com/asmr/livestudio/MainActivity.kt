@@ -2,12 +2,15 @@
 package com.asmr.livestudio
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.ActivityInfo
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
@@ -17,7 +20,6 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.*
 import android.app.AlertDialog
-import android.content.Context
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -52,10 +54,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var youtubeButton: Button
     private lateinit var focusCircle: FocusCircle
     private lateinit var liveButton: Button
+    private lateinit var waveformView: AudioWaveformView
 
     private var camera: Camera? = null
     private var cameraSource: FocusCameraXSource? = null
     private var rtmpStream: RtmpStream? = null
+
+    private var microphoneSource: MicrophoneSource? = null
+    private var audioDspEffect: AudioDspEffect? = null
 
     private var streamingPrepared = false
     private var controlsVisible = true
@@ -76,7 +82,6 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(
             ActivityResultContracts.StartIntentSenderForResult()
         ) { result ->
-
             val data = result.data
 
             if (data != null) {
@@ -90,21 +95,17 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: ApiException) {
                     youtubeStatus.text =
                         "Google API Error: ${e.statusCode}"
-
                     youtubeButton.text = "YOUTUBE"
                     youtubeButton.isEnabled = true
-
                     showMessage(
                         "Google Error: ${e.statusCode} ${e.statusMessage}"
                     )
-
                 } catch (e: Exception) {
                     youtubeStatus.text = "Authorization failed"
                     youtubeButton.text = "YOUTUBE"
                     youtubeButton.isEnabled = true
                     showMessage("${e.message}")
                 }
-
             } else {
                 youtubeStatus.text = "Authorization cancelled"
                 youtubeButton.text = "YOUTUBE"
@@ -153,13 +154,13 @@ class MainActivity : AppCompatActivity() {
             this,
             Manifest.permission.CAMERA
         ) == PackageManager.PERMISSION_GRANTED &&
-        ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
     }
 
-    // FULL SCREEN PORTRAIT CAMERA INTERFACE
+    // MAIN CAMERA INTERFACE
 
     private fun createInterface() {
 
@@ -179,9 +180,21 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
+        waveformView = AudioWaveformView(this)
+
+        val waveformParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(65),
+            Gravity.BOTTOM
+        ).apply {
+            leftMargin = dp(12)
+            rightMargin = dp(12)
+            bottomMargin = dp(310)
+        }
+
+        previewContainer.addView(waveformView, waveformParams)
+
         focusCircle = FocusCircle(this)
-        focusCircle.isClickable = false
-        focusCircle.isFocusable = false
 
         previewContainer.addView(
             focusCircle,
@@ -206,33 +219,33 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // TOP STATUS BAR
+        // TOP BAR
 
-        val topBar = LinearLayout(this)
-        topBar.orientation = LinearLayout.HORIZONTAL
-        topBar.gravity = Gravity.CENTER_VERTICAL
-        topBar.setPadding(dp(8), dp(5), dp(8), dp(5))
-        topBar.setBackgroundColor(0x99000000.toInt())
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            setBackgroundColor(0x99000000.toInt())
+        }
 
-        val hideButton = Button(this)
-        hideButton.text = "HIDE"
-
-        hideButton.setOnClickListener {
-            controlsVisible = !controlsVisible
-            controls.visibility =
-                if (controlsVisible) View.VISIBLE else View.GONE
-
-            hideButton.text =
-                if (controlsVisible) "HIDE" else "SHOW"
+        val hideButton = Button(this).apply {
+            text = "HIDE"
+            setOnClickListener {
+                controlsVisible = !controlsVisible
+                controls.visibility =
+                    if (controlsVisible) View.VISIBLE else View.GONE
+                text = if (controlsVisible) "HIDE" else "SHOW"
+            }
         }
 
         topBar.addView(hideButton)
 
-        statusText = TextView(this)
-        statusText.text = "CAMERA STARTING..."
-        statusText.setTextColor(Color.WHITE)
-        statusText.textSize = 13f
-        statusText.setPadding(dp(10), 0, 0, 0)
+        statusText = TextView(this).apply {
+            text = "CAMERA STARTING..."
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setPadding(dp(10), 0, 0, 0)
+        }
 
         topBar.addView(
             statusText,
@@ -252,47 +265,45 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // BOTTOM CONTROLS
+        // BOTTOM SCROLL CONTROLS
 
-        val controlsScroll = ScrollView(this)
-        controlsScroll.isFillViewport = false
-        controlsScroll.setBackgroundColor(0xCC000000.toInt())
-        controlsScroll.isVerticalScrollBarEnabled = true
-
-        controls = LinearLayout(this)
-        controls.orientation = LinearLayout.VERTICAL
-        controls.setPadding(dp(10), dp(6), dp(10), dp(8))
-
-        // FOCUS CONTROLS
-
-        val focusRow = LinearLayout(this)
-        focusRow.orientation = LinearLayout.HORIZONTAL
-
-        val lockButton = Button(this)
-        lockButton.text = "FOCUS + AE LOCK"
-
-        lockButton.setOnClickListener {
-            focusAt(
-                previewView.width / 2f,
-                previewView.height / 2f
-            )
+        val controlsScroll = ScrollView(this).apply {
+            isFillViewport = false
+            setBackgroundColor(0xCC000000.toInt())
+            isVerticalScrollBarEnabled = true
         }
 
-        val autoButton = Button(this)
-        autoButton.text = "AUTO"
+        controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(6), dp(10), dp(8))
+        }
 
-        autoButton.setOnClickListener {
+        // FOCUS
 
-            camera?.cameraControl?.cancelFocusAndMetering()
+        val focusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
 
-            camera?.cameraControl
-                ?.setExposureCompensationIndex(0)
+        val lockButton = Button(this).apply {
+            text = "FOCUS + AE LOCK"
+            setOnClickListener {
+                focusAt(
+                    previewView.width / 2f,
+                    previewView.height / 2f
+                )
+            }
+        }
 
-            focusCircle.resetFocusIndicator()
-
-            statusText.text = "AUTO FOCUS + AUTO EXPOSURE"
-
-            showMessage("Automatic camera mode enabled")
+        val autoButton = Button(this).apply {
+            text = "AUTO"
+            setOnClickListener {
+                camera?.cameraControl?.cancelFocusAndMetering()
+                camera?.cameraControl
+                    ?.setExposureCompensationIndex(0)
+                focusCircle.resetFocusIndicator()
+                statusText.text = "AUTO FOCUS + AUTO EXPOSURE"
+                showMessage("Automatic camera mode enabled")
+            }
         }
 
         focusRow.addView(
@@ -307,29 +318,71 @@ class MainActivity : AppCompatActivity() {
 
         controls.addView(focusRow)
 
-        // YOUTUBE SECTION
+        // AUDIO CONTROLS
 
-        val youtubeTitle = TextView(this)
-        youtubeTitle.text = "YOUTUBE LIVE STUDIO"
-        youtubeTitle.setTextColor(Color.WHITE)
-        youtubeTitle.textSize = 16f
-        youtubeTitle.setPadding(0, dp(10), 0, dp(4))
+        val audioTitle = TextView(this).apply {
+            text = "MICROPHONE & ASMR AUDIO"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        controls.addView(audioTitle)
+
+        val audioButton = Button(this).apply {
+            text = "MIC / AUDIO SETTINGS"
+            setOnClickListener {
+                showAudioSettings()
+            }
+        }
+
+        controls.addView(
+            audioButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(44)
+            )
+        )
+
+        val micSelectButton = Button(this).apply {
+            text = "SELECT MICROPHONE"
+            setOnClickListener {
+                showMicrophoneSelector()
+            }
+        }
+
+        controls.addView(
+            micSelectButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(44)
+            )
+        )
+
+        // YOUTUBE
+
+        val youtubeTitle = TextView(this).apply {
+            text = "YOUTUBE LIVE STUDIO"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            setPadding(0, dp(10), 0, dp(4))
+        }
         controls.addView(youtubeTitle)
 
-        youtubeStatus = TextView(this)
-        youtubeStatus.text = "YouTube: Not Connected"
-        youtubeStatus.setTextColor(Color.WHITE)
-        youtubeStatus.textSize = 13f
+        youtubeStatus = TextView(this).apply {
+            text = "YouTube: Not Connected"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+        }
         controls.addView(youtubeStatus)
 
-        youtubeButton = Button(this)
-        youtubeButton.text = "YOUTUBE"
-
-        youtubeButton.setOnClickListener {
-            if (youtubeAccessToken.isNullOrEmpty()) {
-                connectYouTube()
-            } else {
-                showCreateLiveDialog()
+        youtubeButton = Button(this).apply {
+            text = "YOUTUBE"
+            setOnClickListener {
+                if (youtubeAccessToken.isNullOrEmpty()) {
+                    connectYouTube()
+                } else {
+                    showCreateLiveDialog()
+                }
             }
         }
 
@@ -341,18 +394,20 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // LIVE BUTTON
+        // LIVE
 
-        val liveButtonContainer = LinearLayout(this)
-        liveButtonContainer.orientation = LinearLayout.HORIZONTAL
-        liveButtonContainer.gravity = Gravity.CENTER
-        liveButtonContainer.setPadding(0, dp(5), 0, dp(5))
+        val liveButtonContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(5), 0, dp(5))
+        }
 
-        liveButton = Button(this)
-        liveButton.text = "LIVE"
-        liveButton.textSize = 14f
-        liveButton.setTextColor(Color.WHITE)
-        liveButton.isEnabled = false
+        liveButton = Button(this).apply {
+            text = "LIVE"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            isEnabled = false
+        }
 
         setLiveButtonColor(Color.RED)
 
@@ -379,11 +434,9 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        val screenHeight =
-            resources.displayMetrics.heightPixels
-
+        val screenHeight = resources.displayMetrics.heightPixels
         val controlsHeight =
-            minOf(dp(300), (screenHeight * 0.46f).toInt())
+            minOf(dp(340), (screenHeight * 0.50f).toInt())
 
         root.addView(
             controlsScroll,
@@ -397,7 +450,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
     }
 
-    // ROOTENCODER SETUP
+    // STREAM SETUP
 
     private fun setupStreaming() {
 
@@ -427,10 +480,9 @@ class MainActivity : AppCompatActivity() {
                         liveButton.text = "STOP"
                         liveButton.isEnabled = true
                         setLiveButtonColor(Color.rgb(0, 150, 70))
-                        statusText.text =
-                            "RTMP CONNECTED - CHECK YOUTUBE"
+                        statusText.text = "RTMP CONNECTED - CHECK YOUTUBE"
                         showMessage(
-                            "RTMP connected. YouTube Auto Start is enabled. Check YouTube Studio."
+                            "RTMP connected. Check YouTube Studio."
                         )
                     }
                 }
@@ -442,7 +494,7 @@ class MainActivity : AppCompatActivity() {
                         liveButton.text = "LIVE"
                         liveButton.isEnabled =
                             !rtmpAddress.isNullOrEmpty() &&
-                            !streamKey.isNullOrEmpty()
+                                !streamKey.isNullOrEmpty()
                         setLiveButtonColor(Color.RED)
                         statusText.text = "STREAM CONNECTION FAILED"
                         showMessage("Streaming error: $reason")
@@ -451,8 +503,7 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onNewBitrate(bitrate: Long) {
                     runOnUiThread {
-                        statusText.text =
-                            "RTMP - ${bitrate / 1000} kbps"
+                        statusText.text = "RTMP - ${bitrate / 1000} kbps"
                     }
                 }
 
@@ -463,7 +514,7 @@ class MainActivity : AppCompatActivity() {
                         liveButton.text = "LIVE"
                         liveButton.isEnabled =
                             !rtmpAddress.isNullOrEmpty() &&
-                            !streamKey.isNullOrEmpty()
+                                !streamKey.isNullOrEmpty()
                         setLiveButtonColor(Color.RED)
                         statusText.text = "STREAM DISCONNECTED"
                     }
@@ -476,7 +527,7 @@ class MainActivity : AppCompatActivity() {
                         liveButton.text = "LIVE"
                         liveButton.isEnabled =
                             !rtmpAddress.isNullOrEmpty() &&
-                            !streamKey.isNullOrEmpty()
+                                !streamKey.isNullOrEmpty()
                         setLiveButtonColor(Color.RED)
                         statusText.text = "STREAM AUTH ERROR"
                         showMessage("YouTube stream authentication error")
@@ -490,16 +541,28 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            // REAL MICROPHONE + DSP
+
+            val mic = MicrophoneSource()
+            microphoneSource = mic
+
+            val dsp = AudioDspEffect(this) { level ->
+                if (::waveformView.isInitialized) {
+                    waveformView.setLevel(level)
+                }
+            }
+
+            audioDspEffect = dsp
+            mic.setAudioEffect(dsp)
+
             val stream = RtmpStream(
                 this,
                 checker,
                 source,
-                MicrophoneSource()
+                mic
             )
 
             rtmpStream = stream
-
-            // KEEP EXISTING WORKING PORTRAIT SETTINGS
 
             val videoReady = stream.prepareVideo(
                 1280,
@@ -517,9 +580,7 @@ class MainActivity : AppCompatActivity() {
 
             if (!videoReady || !audioReady) {
                 statusText.text = "STREAM PREPARATION FAILED"
-                showMessage(
-                    "Camera or microphone preparation failed"
-                )
+                showMessage("Camera or microphone preparation failed")
                 return
             }
 
@@ -545,6 +606,183 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // AUDIO SETTINGS DIALOG
+
+    private fun showAudioSettings() {
+
+        val dsp = audioDspEffect
+
+        if (dsp == null) {
+            showMessage("Audio system is not ready")
+            return
+        }
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+
+        fun addSwitch(
+            title: String,
+            initial: Boolean,
+            changed: (Boolean) -> Unit
+        ) {
+            val item = Switch(this).apply {
+                text = title
+                isChecked = initial
+                textSize = 15f
+                setTextColor(Color.BLACK)
+                setPadding(0, dp(7), 0, dp(7))
+                setOnCheckedChangeListener { _, value ->
+                    changed(value)
+                }
+            }
+            layout.addView(item)
+        }
+
+        fun addSlider(
+            title: String,
+            initial: Int,
+            maximum: Int,
+            changed: (Int) -> Unit
+        ) {
+            val label = TextView(this).apply {
+                text = "$title: $initial"
+                setTextColor(Color.BLACK)
+                textSize = 14f
+            }
+
+            val slider = SeekBar(this).apply {
+                max = maximum
+                progress = initial.coerceIn(0, maximum)
+
+                setOnSeekBarChangeListener(
+                    object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(
+                            bar: SeekBar?,
+                            progress: Int,
+                            fromUser: Boolean
+                        ) {
+                            label.text = "$title: $progress"
+                            changed(progress)
+                        }
+
+                        override fun onStartTrackingTouch(bar: SeekBar?) {}
+                        override fun onStopTrackingTouch(bar: SeekBar?) {}
+                    }
+                )
+            }
+
+            layout.addView(label)
+            layout.addView(slider)
+        }
+
+        addSwitch("Noise Suppression", dsp.noiseSuppression) {
+            dsp.noiseSuppression = it
+        }
+
+        addSwitch("Noise Gate", dsp.noiseGate) {
+            dsp.noiseGate = it
+        }
+
+        addSwitch("Equalizer", dsp.equalizer) {
+            dsp.equalizer = it
+        }
+
+        addSlider("Noise Gate Threshold", dsp.gateThreshold, 5000) {
+            dsp.gateThreshold = it.coerceAtLeast(100)
+        }
+
+        addSlider("Bass", dsp.bass, 100) {
+            dsp.bass = it
+        }
+
+        addSlider("Mid", dsp.mid, 100) {
+            dsp.mid = it
+        }
+
+        addSlider("Treble", dsp.treble, 100) {
+            dsp.treble = it
+        }
+
+        val scroll = ScrollView(this)
+        scroll.addView(layout)
+
+        AlertDialog.Builder(this)
+            .setTitle("MICROPHONE & ASMR AUDIO")
+            .setView(scroll)
+            .setPositiveButton("CLOSE", null)
+            .show()
+    }
+
+    // MICROPHONE SELECTION
+
+    private fun showMicrophoneSelector() {
+
+        if (isLiveStreaming || isConnecting) {
+            showMessage(
+                "Stop LIVE before changing microphone. Then restart LIVE."
+            )
+            return
+        }
+
+        val audioManager =
+            getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+        val devices = audioManager.getDevices(
+            AudioManager.GET_DEVICES_INPUTS
+        )
+
+        if (devices.isEmpty()) {
+            showMessage("No microphone found")
+            return
+        }
+
+        val names = devices.map { device ->
+            val type = when (device.type) {
+                AudioDeviceInfo.TYPE_BUILTIN_MIC ->
+                    "Built-in microphone"
+
+                AudioDeviceInfo.TYPE_WIRED_HEADSET ->
+                    "Wired microphone"
+
+                AudioDeviceInfo.TYPE_USB_DEVICE ->
+                    "USB microphone"
+
+                AudioDeviceInfo.TYPE_USB_HEADSET ->
+                    "USB headset"
+
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO ->
+                    "Bluetooth microphone"
+
+                else ->
+                    "Audio input"
+            }
+
+            "$type - ${device.productName} (ID ${device.id})"
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("SELECT MICROPHONE")
+            .setItems(names.toTypedArray()) { _, index ->
+
+                val selected = devices[index]
+
+                val result = microphoneSource
+                    ?.setPreferredDevice(selected)
+
+                if (result == true) {
+                    showMessage("Microphone selected: ${names[index]}")
+                } else {
+                    showMessage(
+                        "Microphone saved. It will be used when audio starts."
+                    )
+                }
+            }
+            .setNegativeButton("CANCEL", null)
+            .show()
+    }
+
     // START LIVE
 
     private fun startLiveStreaming() {
@@ -568,8 +806,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         try {
-            val endpoint =
-                address.trimEnd('/') + "/" + key
+            val endpoint = address.trimEnd('/') + "/" + key
 
             isConnecting = true
             liveButton.text = "..."
@@ -587,8 +824,6 @@ class MainActivity : AppCompatActivity() {
             showMessage("Streaming error: ${e.message}")
         }
     }
-
-    // STOP LIVE
 
     private fun stopLiveStreaming() {
         try {
@@ -609,9 +844,7 @@ class MainActivity : AppCompatActivity() {
         youtubeButton.isEnabled = false
 
         val request = AuthorizationRequest.builder()
-            .setRequestedScopes(
-                listOf(Scope(youtubeScope))
-            )
+            .setRequestedScopes(listOf(Scope(youtubeScope)))
             .build()
 
         Identity.getAuthorizationClient(this)
@@ -619,18 +852,15 @@ class MainActivity : AppCompatActivity() {
             .addOnSuccessListener { result ->
 
                 if (result.hasResolution()) {
-
                     val pendingIntent = result.pendingIntent
 
                     if (pendingIntent != null) {
-
                         val intentRequest =
                             IntentSenderRequest.Builder(
                                 pendingIntent.intentSender
                             ).build()
 
                         authorizationLauncher.launch(intentRequest)
-
                     } else {
                         youtubeStatus.text = "Authorization unavailable"
                         youtubeButton.text = "YOUTUBE"
@@ -639,7 +869,6 @@ class MainActivity : AppCompatActivity() {
                             "Google returned no authorization intent"
                         )
                     }
-
                 } else {
                     handleAuthorizationResult(result)
                 }
@@ -651,9 +880,7 @@ class MainActivity : AppCompatActivity() {
                 youtubeButton.isEnabled = true
 
                 if (error is ApiException) {
-                    showMessage(
-                        "Google Error Code: ${error.statusCode}"
-                    )
+                    showMessage("Google Error Code: ${error.statusCode}")
                 } else {
                     showMessage("${error.message}")
                 }
@@ -663,7 +890,6 @@ class MainActivity : AppCompatActivity() {
     private fun handleAuthorizationResult(
         result: AuthorizationResult
     ) {
-
         val token = result.accessToken
 
         if (token.isNullOrEmpty()) {
@@ -687,7 +913,6 @@ class MainActivity : AppCompatActivity() {
     private fun checkYouTubeChannel(token: String) {
 
         Thread {
-
             var connection: HttpURLConnection? = null
 
             try {
@@ -695,67 +920,54 @@ class MainActivity : AppCompatActivity() {
                     "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true"
                 )
 
-                connection =
-                    url.openConnection() as HttpURLConnection
-
+                connection = url.openConnection() as HttpURLConnection
                 connection.requestMethod = "GET"
                 connection.setRequestProperty(
                     "Authorization",
                     "Bearer $token"
                 )
-
                 connection.connectTimeout = 15000
                 connection.readTimeout = 15000
 
                 val responseCode = connection.responseCode
 
-                val response = if (responseCode in 200..299) {
-                    connection.inputStream.bufferedReader().use {
-                        it.readText()
+                val response =
+                    if (responseCode in 200..299) {
+                        connection.inputStream.bufferedReader().use {
+                            it.readText()
+                        }
+                    } else {
+                        connection.errorStream?.bufferedReader()?.use {
+                            it.readText()
+                        } ?: "YouTube API error: $responseCode"
                     }
-                } else {
-                    connection.errorStream?.bufferedReader()?.use {
-                        it.readText()
-                    } ?: "YouTube API error: $responseCode"
-                }
 
                 if (responseCode in 200..299) {
-
                     val json = JSONObject(response)
                     val items = json.getJSONArray("items")
 
                     if (items.length() > 0) {
-
                         val channelName = items
                             .getJSONObject(0)
                             .getJSONObject("snippet")
                             .getString("title")
 
                         runOnUiThread {
-                            youtubeStatus.text =
-                                "Connected: $channelName"
-
+                            youtubeStatus.text = "Connected: $channelName"
                             youtubeButton.text = "CREATE LIVE EVENT"
                             youtubeButton.isEnabled = true
-
-                            showMessage(
-                                "YouTube connected successfully!"
-                            )
+                            showMessage("YouTube connected successfully!")
                         }
-
                     } else {
                         runOnUiThread {
-                            youtubeStatus.text =
-                                "No YouTube channel found"
+                            youtubeStatus.text = "No YouTube channel found"
                             youtubeButton.text = "YOUTUBE"
                             youtubeButton.isEnabled = true
                         }
                     }
-
                 } else {
                     runOnUiThread {
-                        youtubeStatus.text =
-                            "YouTube API error: $responseCode"
+                        youtubeStatus.text = "YouTube API error: $responseCode"
                         youtubeButton.text = "YOUTUBE"
                         youtubeButton.isEnabled = true
                         showMessage(response)
@@ -769,11 +981,9 @@ class MainActivity : AppCompatActivity() {
                     youtubeButton.isEnabled = true
                     showMessage(e.message ?: "Unknown error")
                 }
-
             } finally {
                 connection?.disconnect()
             }
-
         }.start()
     }
 
@@ -786,33 +996,30 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val layout = LinearLayout(this)
-        layout.orientation = LinearLayout.VERTICAL
-        layout.setPadding(30, 20, 30, 10)
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(30, 20, 30, 10)
+        }
 
-        val titleInput = EditText(this)
-        titleInput.hint = "Live Title"
-        titleInput.setSingleLine(true)
+        val titleInput = EditText(this).apply {
+            hint = "Live Title"
+            setSingleLine(true)
+        }
         layout.addView(titleInput)
 
-        val descriptionInput = EditText(this)
-        descriptionInput.hint = "Live Description"
+        val descriptionInput = EditText(this).apply {
+            hint = "Live Description"
+        }
         layout.addView(descriptionInput)
 
         val privacySpinner = Spinner(this)
-
-        val options = listOf(
-            "Public",
-            "Unlisted",
-            "Private"
-        )
+        val options = listOf("Public", "Unlisted", "Private")
 
         privacySpinner.adapter = ArrayAdapter(
             this,
             android.R.layout.simple_spinner_dropdown_item,
             options
         )
-
         layout.addView(privacySpinner)
 
         val dialog = AlertDialog.Builder(this)
@@ -823,13 +1030,10 @@ class MainActivity : AppCompatActivity() {
             .create()
 
         dialog.setOnShowListener {
-
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener {
 
-                    val title =
-                        titleInput.text.toString().trim()
-
+                    val title = titleInput.text.toString().trim()
                     val description =
                         descriptionInput.text.toString().trim()
 
@@ -884,11 +1088,8 @@ class MainActivity : AppCompatActivity() {
         youtubeButton.text = "CREATING..."
 
         Thread {
-
             try {
-
                 val broadcastBody = JSONObject().apply {
-
                     put("snippet", JSONObject().apply {
                         put("title", title)
                         put("description", description)
@@ -916,13 +1117,10 @@ class MainActivity : AppCompatActivity() {
                     broadcastBody
                 )
 
-                val broadcastId =
-                    broadcastResponse.getString("id")
-
+                val broadcastId = broadcastResponse.getString("id")
                 liveBroadcastId = broadcastId
 
                 val streamBody = JSONObject().apply {
-
                     put("snippet", JSONObject().apply {
                         put("title", "$title Stream")
                     })
@@ -944,26 +1142,21 @@ class MainActivity : AppCompatActivity() {
                     streamBody
                 )
 
-                val streamId =
-                    streamResponse.getString("id")
-
+                val streamId = streamResponse.getString("id")
                 liveStreamId = streamId
 
                 val ingestionInfo = streamResponse
                     .getJSONObject("cdn")
                     .getJSONObject("ingestionInfo")
 
-                val address =
-                    ingestionInfo.getString("ingestionAddress")
-
-                val key =
-                    ingestionInfo.getString("streamName")
+                val address = ingestionInfo.getString("ingestionAddress")
+                val key = ingestionInfo.getString("streamName")
 
                 val bindUrl =
                     "https://www.googleapis.com/youtube/v3/liveBroadcasts/bind" +
-                    "?id=${encode(broadcastId)}" +
-                    "&streamId=${encode(streamId)}" +
-                    "&part=id,snippet,contentDetails"
+                        "?id=${encode(broadcastId)}" +
+                        "&streamId=${encode(streamId)}" +
+                        "&part=id,snippet,contentDetails"
 
                 apiPost(bindUrl, token, null)
 
@@ -971,10 +1164,7 @@ class MainActivity : AppCompatActivity() {
                 streamKey = key
 
                 runOnUiThread {
-
-                    youtubeStatus.text =
-                        "Live Event Created Successfully"
-
+                    youtubeStatus.text = "Live Event Created Successfully"
                     youtubeButton.text = "CREATE LIVE EVENT"
                     youtubeButton.isEnabled = true
 
@@ -988,20 +1178,13 @@ class MainActivity : AppCompatActivity() {
                 }
 
             } catch (e: Exception) {
-
                 runOnUiThread {
-                    youtubeStatus.text =
-                        "Live Event Creation Failed"
-
+                    youtubeStatus.text = "Live Event Creation Failed"
                     youtubeButton.text = "CREATE LIVE EVENT"
                     youtubeButton.isEnabled = true
-
-                    showMessage(
-                        "YouTube Error: ${e.message}"
-                    )
+                    showMessage("YouTube Error: ${e.message}")
                 }
             }
-
         }.start()
     }
 
@@ -1017,7 +1200,6 @@ class MainActivity : AppCompatActivity() {
             URL(urlString).openConnection() as HttpURLConnection
 
         try {
-
             connection.requestMethod = "POST"
             connection.doOutput = true
 
@@ -1033,10 +1215,7 @@ class MainActivity : AppCompatActivity() {
                 )
 
                 connection.outputStream.use {
-                    it.write(
-                        body.toString()
-                            .toByteArray(Charsets.UTF_8)
-                    )
+                    it.write(body.toString().toByteArray(Charsets.UTF_8))
                 }
             }
 
@@ -1051,10 +1230,9 @@ class MainActivity : AppCompatActivity() {
                         it.readText()
                     }
                 } else {
-                    connection.errorStream
-                        ?.bufferedReader()
-                        ?.use { it.readText() }
-                        ?: "HTTP Error: $responseCode"
+                    connection.errorStream?.bufferedReader()?.use {
+                        it.readText()
+                    } ?: "HTTP Error: $responseCode"
                 }
 
             if (responseCode !in 200..299) {
@@ -1117,7 +1295,6 @@ class MainActivity : AppCompatActivity() {
             .startFocusAndMetering(action)
 
         future.addListener({
-
             try {
                 val result = future.get()
 
@@ -1129,11 +1306,10 @@ class MainActivity : AppCompatActivity() {
                     statusText.text = "FOCUS NOT CONFIRMED"
                 }
 
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 focusCircle.showFailed(x, y)
                 statusText.text = "FOCUS ERROR"
             }
-
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -1144,11 +1320,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showMessage(message: String) {
-        Toast.makeText(
-            this,
-            message,
-            Toast.LENGTH_LONG
-        ).show()
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     override fun onRequestPermissionsResult(
@@ -1179,6 +1351,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         rtmpStream = null
+        microphoneSource = null
+        audioDspEffect = null
         cameraSource = null
         camera = null
 
@@ -1238,31 +1412,21 @@ class MainActivity : AppCompatActivity() {
 
             if (focusState == "HIDDEN") return
 
-            paint.color = when (focusState) {
-                "FAILED" -> Color.RED
-                else -> Color.YELLOW
+            paint.color = if (focusState == "FAILED") {
+                Color.RED
+            } else {
+                Color.YELLOW
             }
 
-            canvas.drawCircle(
-                focusX,
-                focusY,
-                45f,
+            canvas.drawCircle(focusX, focusY, 45f, paint)
+            canvas.drawLine(
+                focusX - 12f, focusY,
+                focusX + 12f, focusY,
                 paint
             )
-
             canvas.drawLine(
-                focusX - 12f,
-                focusY,
-                focusX + 12f,
-                focusY,
-                paint
-            )
-
-            canvas.drawLine(
-                focusX,
-                focusY - 12f,
-                focusX,
-                focusY + 12f,
+                focusX, focusY - 12f,
+                focusX, focusY + 12f,
                 paint
             )
 
@@ -1273,9 +1437,10 @@ class MainActivity : AppCompatActivity() {
                 else -> ""
             }
 
-            textPaint.color = when (focusState) {
-                "FAILED" -> Color.RED
-                else -> Color.YELLOW
+            textPaint.color = if (focusState == "FAILED") {
+                Color.RED
+            } else {
+                Color.YELLOW
             }
 
             canvas.drawText(
@@ -1283,6 +1448,49 @@ class MainActivity : AppCompatActivity() {
                 focusX,
                 focusY + 75f,
                 textPaint
+            )
+        }
+    }
+}
+
+// REAL MICROPHONE LEVEL WAVEFORM
+
+class AudioWaveformView(context: Context) : View(context) {
+
+    @Volatile
+    private var currentLevel = 0f
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.GREEN
+        strokeWidth = 4f
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    fun setLevel(level: Float) {
+        currentLevel = level.coerceIn(0f, 1f)
+        postInvalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+
+        val centerY = height / 2f
+        val amplitude = currentLevel * height * 0.42f
+        val bars = 45
+        val spacing = width.toFloat() / bars
+
+        for (i in 0 until bars) {
+            val position = (i - bars / 2f) / (bars / 2f)
+            val factor = 1f - kotlin.math.abs(position) * 0.55f
+            val barHeight = amplitude * factor
+            val x = i * spacing + spacing / 2f
+
+            canvas.drawLine(
+                x,
+                centerY - barHeight,
+                x,
+                centerY + barHeight,
+                paint
             )
         }
     }
