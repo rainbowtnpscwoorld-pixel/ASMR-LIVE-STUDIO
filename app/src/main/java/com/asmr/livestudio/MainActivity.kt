@@ -2,6 +2,7 @@ package com.asmr.livestudio
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.pm.ActivityInfo
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -12,6 +13,7 @@ import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.*
 import android.app.AlertDialog
 import android.content.Context
@@ -112,8 +114,18 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        requestedOrientation =
-            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility =
+            (View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
 
         createInterface()
 
@@ -142,27 +154,24 @@ class MainActivity : AppCompatActivity() {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    // FULL SCREEN CAMERA USER INTERFACE
+    // FULL SCREEN CAMERA INTERFACE
 
     private fun createInterface() {
 
-        // Root fills the complete screen
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
 
-        // CAMERA PREVIEW - FULL SCREEN
         previewContainer = FrameLayout(this)
         previewContainer.setBackgroundColor(Color.BLACK)
 
         previewView = TextureView(this)
 
-        previewContainer.addView(
-            previewView,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+        previewView.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
         )
+
+        previewContainer.addView(previewView)
 
         focusCircle = FocusCircle(this)
         focusCircle.isClickable = false
@@ -191,11 +200,12 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // TOP STATUS BAR - OVER CAMERA
+        // TOP BAR
+
         val topBar = LinearLayout(this)
         topBar.orientation = LinearLayout.HORIZONTAL
         topBar.gravity = Gravity.CENTER_VERTICAL
-        topBar.setPadding(dp(8), dp(6), dp(8), dp(6))
+        topBar.setPadding(dp(8), dp(5), dp(8), dp(5))
         topBar.setBackgroundColor(0x99000000.toInt())
 
         val hideButton = Button(this)
@@ -235,7 +245,8 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // BOTTOM CONTROLS FLOAT OVER CAMERA
+        // BOTTOM OVERLAY CONTROLS
+
         val controlsScroll = ScrollView(this)
         controlsScroll.isFillViewport = false
         controlsScroll.setBackgroundColor(0xCC000000.toInt())
@@ -245,7 +256,8 @@ class MainActivity : AppCompatActivity() {
         controls.orientation = LinearLayout.VERTICAL
         controls.setPadding(dp(10), dp(6), dp(10), dp(8))
 
-        // FOCUS BUTTONS
+        // FOCUS
+
         val focusRow = LinearLayout(this)
         focusRow.orientation = LinearLayout.HORIZONTAL
 
@@ -283,6 +295,7 @@ class MainActivity : AppCompatActivity() {
         controls.addView(focusRow)
 
         // EXPOSURE
+
         val exposureLabel = TextView(this)
         exposureLabel.text = "EXPOSURE"
         exposureLabel.setTextColor(Color.WHITE)
@@ -323,7 +336,8 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        // ZOOM - NORMAL 1X DEFAULT
+        // ZOOM
+
         val zoomLabel = TextView(this)
         zoomLabel.text = "ZOOM: 1.0x"
         zoomLabel.setTextColor(Color.WHITE)
@@ -362,6 +376,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         // YOUTUBE
+
         val youtubeTitle = TextView(this)
         youtubeTitle.text = "YOUTUBE LIVE STUDIO"
         youtubeTitle.setTextColor(Color.WHITE)
@@ -394,7 +409,8 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // SINGLE ROUND LIVE BUTTON
+        // LIVE BUTTON
+
         val liveButtonContainer = LinearLayout(this)
         liveButtonContainer.orientation = LinearLayout.HORIZONTAL
         liveButtonContainer.gravity = Gravity.CENTER
@@ -431,8 +447,6 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // Controls occupy only the lower part of screen.
-        // Remaining screen continues showing the camera.
         val screenHeight =
             resources.displayMetrics.heightPixels
 
@@ -582,8 +596,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // LIVE BUTTON COLOR
-
     private fun setLiveButtonColor(color: Int) {
         liveButton.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -634,15 +646,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // STOP LIVE
-
     private fun stopLiveStreaming() {
-
         try {
             statusText.text = "STOPPING LIVE..."
             liveButton.isEnabled = false
             rtmpStream?.stopStream()
-
         } catch (e: Exception) {
             showMessage("Stop error: ${e.message}")
         }
