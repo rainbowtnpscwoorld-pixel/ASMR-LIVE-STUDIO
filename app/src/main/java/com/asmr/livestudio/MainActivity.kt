@@ -174,9 +174,7 @@ class MainActivity : AppCompatActivity() {
             ) == PackageManager.PERMISSION_GRANTED
     }
 
-    // ------------------------------------------------
     // MAIN CAMERA INTERFACE
-    // ------------------------------------------------
 
     private fun createInterface() {
 
@@ -196,7 +194,6 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // Audio visualizer container
         val visualContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -205,7 +202,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         waveformView = AudioWaveformView(this)
-
         spectrumView = AudioSpectrumView(this)
 
         visualContainer.addView(
@@ -249,9 +245,6 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // Tap preview:
-        // Hidden UI -> show UI.
-        // Visible UI -> focus at touched position.
         previewView.setOnTouchListener { _, event ->
 
             if (event.action == MotionEvent.ACTION_UP) {
@@ -274,8 +267,6 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // TOP BAR
-
         topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -285,7 +276,6 @@ class MainActivity : AppCompatActivity() {
 
         val hideButton = Button(this).apply {
             text = "HIDE"
-
             setOnClickListener {
                 setControlsVisible(!controlsVisible)
             }
@@ -318,8 +308,6 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // BOTTOM CONTROLS
-
         controlsScroll = ScrollView(this).apply {
             isFillViewport = false
             setBackgroundColor(0xCC000000.toInt())
@@ -331,15 +319,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(10), dp(6), dp(10), dp(8))
         }
 
-        // FOCUS CONTROLS
-
         val focusRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
 
         val lockButton = Button(this).apply {
             text = "FOCUS + AE LOCK"
-
             setOnClickListener {
                 focusAt(
                     previewView.width / 2f,
@@ -350,7 +335,6 @@ class MainActivity : AppCompatActivity() {
 
         val autoButton = Button(this).apply {
             text = "AUTO"
-
             setOnClickListener {
 
                 camera?.cameraControl
@@ -380,8 +364,6 @@ class MainActivity : AppCompatActivity() {
 
         controls.addView(focusRow)
 
-        // AUDIO CONTROLS
-
         val audioTitle = TextView(this).apply {
             text = "MICROPHONE & ASMR AUDIO"
             setTextColor(Color.WHITE)
@@ -393,7 +375,6 @@ class MainActivity : AppCompatActivity() {
 
         val audioButton = Button(this).apply {
             text = "MIC / AUDIO SETTINGS"
-
             setOnClickListener {
                 showAudioSettings()
             }
@@ -409,7 +390,6 @@ class MainActivity : AppCompatActivity() {
 
         val micSelectButton = Button(this).apply {
             text = "SELECT MICROPHONE"
-
             setOnClickListener {
                 showMicrophoneSelector()
             }
@@ -422,8 +402,6 @@ class MainActivity : AppCompatActivity() {
                 dp(44)
             )
         )
-
-        // YOUTUBE
 
         val youtubeTitle = TextView(this).apply {
             text = "YOUTUBE LIVE STUDIO"
@@ -444,7 +422,6 @@ class MainActivity : AppCompatActivity() {
 
         youtubeButton = Button(this).apply {
             text = "YOUTUBE"
-
             setOnClickListener {
                 if (youtubeAccessToken.isNullOrEmpty()) {
                     connectYouTube()
@@ -461,8 +438,6 @@ class MainActivity : AppCompatActivity() {
                 dp(44)
             )
         )
-
-        // LIVE BUTTON
 
         val liveButtonContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -519,9 +494,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
     }
 
-    // ------------------------------------------------
     // HIDE / SHOW
-    // ------------------------------------------------
 
     private fun setControlsVisible(visible: Boolean) {
 
@@ -553,9 +526,7 @@ class MainActivity : AppCompatActivity() {
             if (visible) "HIDE" else "SHOW"
     }
 
-    // ------------------------------------------------
     // STREAM SETUP
-    // ------------------------------------------------
 
     private fun setupStreaming() {
 
@@ -659,14 +630,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // MICROPHONE + DSP
-
             val mic = MicrophoneSource()
             microphoneSource = mic
 
             val dsp = AudioDspEffect(
                 this,
-
                 onLevelChanged = { level ->
                     runOnUiThread {
                         if (::waveformView.isInitialized) {
@@ -674,7 +642,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 },
-
                 onSpectrumChanged = { values ->
                     runOnUiThread {
                         if (::spectrumView.isInitialized) {
@@ -746,9 +713,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ------------------------------------------------
     // AUDIO SETTINGS
-    // ------------------------------------------------
 
     private fun showAudioSettings() {
 
@@ -911,9 +876,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // ------------------------------------------------
     // MICROPHONE SELECTION
-    // ------------------------------------------------
 
     private fun showMicrophoneSelector() {
 
@@ -939,7 +902,6 @@ class MainActivity : AppCompatActivity() {
         val names = devices.map { device ->
 
             val type = when (device.type) {
-
                 AudioDeviceInfo.TYPE_BUILTIN_MIC ->
                     "Built-in microphone"
 
@@ -972,13 +934,10 @@ class MainActivity : AppCompatActivity() {
                     ?.setPreferredDevice(selected)
 
                 if (result == true) {
-
                     showMessage(
                         "Microphone selected: ${names[index]}"
                     )
-
                 } else {
-
                     showMessage(
                         "Microphone selection could not be confirmed"
                     )
@@ -988,9 +947,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // ------------------------------------------------
     // START LIVE
-    // ------------------------------------------------
 
     private fun startLiveStreaming() {
 
@@ -1055,9 +1012,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ------------------------------------------------
     // GOOGLE AUTHENTICATION
-    // ------------------------------------------------
 
     private fun connectYouTube() {
 
@@ -1149,9 +1104,7 @@ class MainActivity : AppCompatActivity() {
         checkYouTubeChannel(token)
     }
 
-    // ------------------------------------------------
     // CHECK YOUTUBE CHANNEL
-    // ------------------------------------------------
 
     private fun checkYouTubeChannel(token: String) {
 
@@ -1268,9 +1221,7 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    // ------------------------------------------------
     // CREATE LIVE EVENT DIALOG
-    // ------------------------------------------------
 
     private fun showCreateLiveDialog() {
 
@@ -1364,9 +1315,7 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    // ------------------------------------------------
     // CREATE YOUTUBE BROADCAST AND STREAM
-    // ------------------------------------------------
 
     private fun createYouTubeLiveEvent(
         title: String,
@@ -1516,9 +1465,7 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    // ------------------------------------------------
     // YOUTUBE API POST
-    // ------------------------------------------------
 
     private fun apiPost(
         urlString: String,
@@ -1596,9 +1543,7 @@ class MainActivity : AppCompatActivity() {
         return URLEncoder.encode(value, "UTF-8")
     }
 
-    // ------------------------------------------------
     // TOUCH FOCUS AND AE LOCK
-    // ------------------------------------------------
 
     private fun focusAt(x: Float, y: Float) {
 
@@ -1666,9 +1611,7 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    // ------------------------------------------------
     // GENERAL
-    // ------------------------------------------------
 
     private fun dp(value: Int): Int {
         return (
@@ -1725,9 +1668,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    // ------------------------------------------------
     // FOCUS INDICATOR
-    // ------------------------------------------------
 
     class FocusCircle(context: Context) : View(context) {
 
@@ -1835,9 +1776,7 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
-// ------------------------------------------------
 // MICROPHONE LEVEL WAVEFORM
-// ------------------------------------------------
 
 class AudioWaveformView(context: Context) : View(context) {
 
@@ -1888,9 +1827,7 @@ class AudioWaveformView(context: Context) : View(context) {
     }
 }
 
-// ------------------------------------------------
 // 10-BAND AUDIO SPECTRUM
-// ------------------------------------------------
 
 class AudioSpectrumView(context: Context) : View(context) {
 
@@ -1935,7 +1872,7 @@ class AudioSpectrumView(context: Context) : View(context) {
 
         val count = 10
         val cellWidth = width.toFloat() / count
-        val labelHeight = dp(13)
+        val labelHeight = dp(13).toFloat()
         val availableHeight = height - labelHeight - dp(3)
 
         val barWidth = cellWidth * 0.55f
