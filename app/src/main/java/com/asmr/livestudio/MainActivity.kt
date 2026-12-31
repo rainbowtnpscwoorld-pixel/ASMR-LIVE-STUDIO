@@ -45,6 +45,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var youtubeStatus: TextView
     private lateinit var focusCircle: FocusCircle
+
+    private var camera: Camera? = null
     private var controlsVisible = true
     private var youtubeAccessToken: String? = null
 
@@ -143,23 +145,38 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
+        // FOCUS INDICATOR OVERLAY
+
+        focusCircle = FocusCircle(this)
+        focusCircle.isClickable = false
+        focusCircle.isFocusable = false
+
         root.addView(
-            FocusCircle(this),
+            focusCircle,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
 
+        // TAP PREVIEW TO FOCUS
+
         previewView.setOnTouchListener { _, event ->
+
             if (event.action == MotionEvent.ACTION_UP) {
+
+                val x = event.x
+                val y = event.y
+
                 val point =
                     previewView.meteringPointFactory.createPoint(
-                        event.x,
-                        event.y
+                        x,
+                        y
                     )
-                focusAt(point)
+
+                focusAt(point, x, y)
             }
+
             true
         }
 
@@ -172,6 +189,7 @@ class MainActivity : AppCompatActivity() {
         hideButton.text = "HIDE"
 
         hideButton.setOnClickListener {
+
             controlsVisible = !controlsVisible
 
             controls.visibility =
@@ -214,22 +232,31 @@ class MainActivity : AppCompatActivity() {
         lockButton.text = "FOCUS + AE LOCK"
 
         lockButton.setOnClickListener {
+
+            val x = previewView.width / 2f
+            val y = previewView.height / 2f
+
             val point =
                 previewView.meteringPointFactory.createPoint(
-                    previewView.width / 2f,
-                    previewView.height / 2f
+                    x,
+                    y
                 )
-            focusAt(point)
+
+            focusAt(point, x, y)
         }
 
         val autoButton = Button(this)
         autoButton.text = "AUTO"
 
         autoButton.setOnClickListener {
+
             camera?.cameraControl?.cancelFocusAndMetering()
             camera?.cameraControl?.setExposureCompensationIndex(0)
 
+            focusCircle.clearFocus()
+
             statusText.text = "AUTO EXPOSURE"
+
             showMessage("Auto mode enabled")
         }
 
@@ -764,10 +791,6 @@ class MainActivity : AppCompatActivity() {
                     showMessage(
                         "YouTube Live Event Created and Stream Connected!"
                     )
-
-                    showMessage(
-                        "Event is ready. Camera streaming is the next step."
-                    )
                 }
 
             } catch (e: Exception) {
@@ -865,7 +888,21 @@ class MainActivity : AppCompatActivity() {
 
     // FOCUS LOCK
 
-    private fun focusAt(point: MeteringPoint) {
+    private fun focusAt(
+        point: MeteringPoint,
+        x: Float,
+        y: Float
+    ) {
+
+        val activeCamera = camera
+
+        if (activeCamera == null) {
+            statusText.text = "CAMERA NOT READY"
+            return
+        }
+
+        focusCircle.showFocusing(x, y)
+        statusText.text = "FOCUSING..."
 
         val action = FocusMeteringAction.Builder(
             point,
@@ -875,14 +912,33 @@ class MainActivity : AppCompatActivity() {
             .disableAutoCancel()
             .build()
 
-        camera?.cameraControl?.startFocusAndMetering(action)
+        val future = activeCamera.cameraControl
+            .startFocusAndMetering(action)
 
-        statusText.text =
-            "FOCUS + EXPOSURE METERING"
+        future.addListener({
 
-        showMessage(
-            "Focus and exposure metering requested"
-        )
+            try {
+
+                val result = future.get()
+
+                if (result.isFocusSuccessful) {
+
+                    focusCircle.showLocked(x, y)
+                    statusText.text = "FOCUS LOCKED"
+
+                } else {
+
+                    focusCircle.showFailed(x, y)
+                    statusText.text = "FOCUS NOT CONFIRMED"
+                }
+
+            } catch (e: Exception) {
+
+                focusCircle.showFailed(x, y)
+                statusText.text = "FOCUS ERROR"
+            }
+
+        }, ContextCompat.getMainExecutor(this))
     }
 
     // CAMERA
@@ -951,24 +1007,107 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // FOCUS CIRCLE DISPLAY
+
     class FocusCircle(context: Context) : View(context) {
 
+        private var focusX = 0f
+        private var focusY = 0f
+
+        private var focusState = "HIDDEN"
+
         private val paint = Paint().apply {
-            color = Color.WHITE
             style = Paint.Style.STROKE
             strokeWidth = 3f
-            alpha = 180
             isAntiAlias = true
+        }
+
+        private val textPaint = Paint().apply {
+            color = Color.YELLOW
+            textSize = 28f
+            textAlign = Paint.Align.CENTER
+            isAntiAlias = true
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+
+        fun showFocusing(x: Float, y: Float) {
+            focusX = x
+            focusY = y
+            focusState = "FOCUSING"
+            invalidate()
+        }
+
+        fun showLocked(x: Float, y: Float) {
+            focusX = x
+            focusY = y
+            focusState = "LOCKED"
+            invalidate()
+        }
+
+        fun showFailed(x: Float, y: Float) {
+            focusX = x
+            focusY = y
+            focusState = "FAILED"
+            invalidate()
+        }
+
+        fun clearFocus() {
+            focusState = "HIDDEN"
+            invalidate()
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
 
+            if (focusState == "HIDDEN") return
+
+            paint.color = when (focusState) {
+                "FAILED" -> Color.RED
+                else -> Color.YELLOW
+            }
+
+            paint.alpha = 255
+
             canvas.drawCircle(
-                width / 2f,
-                height / 2f,
+                focusX,
+                focusY,
                 45f,
                 paint
+            )
+
+            canvas.drawLine(
+                focusX - 12f,
+                focusY,
+                focusX + 12f,
+                focusY,
+                paint
+            )
+
+            canvas.drawLine(
+                focusX,
+                focusY - 12f,
+                focusX,
+                focusY + 12f,
+                paint
+            )
+
+            val label = when (focusState) {
+                "FOCUSING" -> "FOCUSING"
+                "LOCKED" -> "LOCK"
+                "FAILED" -> "FAILED"
+                else -> ""
+            }
+
+            textPaint.color = when (focusState) {
+                "FAILED" -> Color.RED
+                else -> Color.YELLOW
+            }
+
+            canvas.drawText(
+                label,
+                focusX,
+                focusY + 75f,
+                textPaint
             )
         }
     }
