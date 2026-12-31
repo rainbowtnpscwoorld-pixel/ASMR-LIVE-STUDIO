@@ -1,4 +1,3 @@
-
 package com.asmr.livestudio
 
 import android.Manifest
@@ -6,7 +5,6 @@ import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Matrix
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
@@ -114,6 +112,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        requestedOrientation =
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+
         createInterface()
 
         if (hasPermissions()) {
@@ -141,16 +142,15 @@ class MainActivity : AppCompatActivity() {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    // USER INTERFACE
+    // FULL SCREEN CAMERA USER INTERFACE
 
     private fun createInterface() {
 
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
+        // Root fills the complete screen
+        val root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
 
-        // CAMERA PREVIEW
-
+        // CAMERA PREVIEW - FULL SCREEN
         previewContainer = FrameLayout(this)
         previewContainer.setBackgroundColor(Color.BLACK)
 
@@ -183,15 +183,20 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
-        previewView.addOnLayoutChangeListener {
-                _, _, _, _, _, _, _, _, _ ->
-            applyPreviewTransform()
-        }
+        root.addView(
+            previewContainer,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
 
+        // TOP STATUS BAR - OVER CAMERA
         val topBar = LinearLayout(this)
         topBar.orientation = LinearLayout.HORIZONTAL
         topBar.gravity = Gravity.CENTER_VERTICAL
-        topBar.setPadding(dp(8), dp(8), dp(8), dp(8))
+        topBar.setPadding(dp(8), dp(6), dp(8), dp(6))
+        topBar.setBackgroundColor(0x99000000.toInt())
 
         val hideButton = Button(this)
         hideButton.text = "HIDE"
@@ -209,12 +214,19 @@ class MainActivity : AppCompatActivity() {
         statusText = TextView(this)
         statusText.text = "CAMERA STARTING..."
         statusText.setTextColor(Color.WHITE)
-        statusText.textSize = 14f
-        statusText.setPadding(dp(12), 0, 0, 0)
+        statusText.textSize = 13f
+        statusText.setPadding(dp(10), 0, 0, 0)
 
-        topBar.addView(statusText)
+        topBar.addView(
+            statusText,
+            LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        )
 
-        previewContainer.addView(
+        root.addView(
             topBar,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -223,27 +235,17 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        root.addView(
-            previewContainer,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-        )
-
-        // BOTTOM CONTROLS
-
+        // BOTTOM CONTROLS FLOAT OVER CAMERA
         val controlsScroll = ScrollView(this)
         controlsScroll.isFillViewport = false
         controlsScroll.setBackgroundColor(0xCC000000.toInt())
+        controlsScroll.isVerticalScrollBarEnabled = true
 
         controls = LinearLayout(this)
         controls.orientation = LinearLayout.VERTICAL
-        controls.setPadding(dp(12), dp(8), dp(12), dp(8))
+        controls.setPadding(dp(10), dp(6), dp(10), dp(8))
 
         // FOCUS BUTTONS
-
         val focusRow = LinearLayout(this)
         focusRow.orientation = LinearLayout.HORIZONTAL
 
@@ -270,18 +272,17 @@ class MainActivity : AppCompatActivity() {
 
         focusRow.addView(
             lockButton,
-            LinearLayout.LayoutParams(0, dp(48), 1f)
+            LinearLayout.LayoutParams(0, dp(44), 1f)
         )
 
         focusRow.addView(
             autoButton,
-            LinearLayout.LayoutParams(0, dp(48), 1f)
+            LinearLayout.LayoutParams(0, dp(44), 1f)
         )
 
         controls.addView(focusRow)
 
         // EXPOSURE
-
         val exposureLabel = TextView(this)
         exposureLabel.text = "EXPOSURE"
         exposureLabel.setTextColor(Color.WHITE)
@@ -322,8 +323,7 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        // ZOOM
-
+        // ZOOM - NORMAL 1X DEFAULT
         val zoomLabel = TextView(this)
         zoomLabel.text = "ZOOM: 1.0x"
         zoomLabel.setTextColor(Color.WHITE)
@@ -362,24 +362,22 @@ class MainActivity : AppCompatActivity() {
         )
 
         // YOUTUBE
-
         val youtubeTitle = TextView(this)
         youtubeTitle.text = "YOUTUBE LIVE STUDIO"
         youtubeTitle.setTextColor(Color.WHITE)
-        youtubeTitle.textSize = 17f
-        youtubeTitle.setPadding(0, dp(10), 0, dp(4))
+        youtubeTitle.textSize = 16f
+        youtubeTitle.setPadding(0, dp(6), 0, dp(3))
         controls.addView(youtubeTitle)
 
         youtubeStatus = TextView(this)
         youtubeStatus.text = "YouTube: Not Connected"
         youtubeStatus.setTextColor(Color.WHITE)
-        youtubeStatus.textSize = 14f
+        youtubeStatus.textSize = 13f
         controls.addView(youtubeStatus)
-
-        // ONE YOUTUBE BUTTON FOR CONNECT AND CREATE EVENT
 
         youtubeButton = Button(this)
         youtubeButton.text = "YOUTUBE"
+
         youtubeButton.setOnClickListener {
             if (youtubeAccessToken.isNullOrEmpty()) {
                 connectYouTube()
@@ -387,14 +385,20 @@ class MainActivity : AppCompatActivity() {
                 showCreateLiveDialog()
             }
         }
-        controls.addView(youtubeButton)
+
+        controls.addView(
+            youtubeButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(44)
+            )
+        )
 
         // SINGLE ROUND LIVE BUTTON
-
         val liveButtonContainer = LinearLayout(this)
         liveButtonContainer.orientation = LinearLayout.HORIZONTAL
         liveButtonContainer.gravity = Gravity.CENTER
-        liveButtonContainer.setPadding(0, dp(8), 0, dp(8))
+        liveButtonContainer.setPadding(0, dp(4), 0, dp(4))
 
         liveButton = Button(this)
         liveButton.text = "LIVE"
@@ -406,7 +410,7 @@ class MainActivity : AppCompatActivity() {
 
         liveButtonContainer.addView(
             liveButton,
-            LinearLayout.LayoutParams(dp(76), dp(76))
+            LinearLayout.LayoutParams(dp(68), dp(68))
         )
 
         liveButton.setOnClickListener {
@@ -427,40 +431,24 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
+        // Controls occupy only the lower part of screen.
+        // Remaining screen continues showing the camera.
+        val screenHeight =
+            resources.displayMetrics.heightPixels
+
+        val controlsHeight =
+            minOf(dp(300), (screenHeight * 0.46f).toInt())
+
         root.addView(
             controlsScroll,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                controlsHeight,
+                Gravity.BOTTOM
             )
         )
 
         setContentView(root)
-    }
-
-    // PREVIEW CENTER CROP
-
-    private fun applyPreviewTransform() {
-
-        val width = previewView.width.toFloat()
-        val height = previewView.height.toFloat()
-
-        if (width <= 0f || height <= 0f) return
-
-        val scale = maxOf(
-            width / 1280f,
-            height / 720f
-        )
-
-        val matrix = Matrix()
-        matrix.setScale(
-            scale,
-            scale,
-            width / 2f,
-            height / 2f
-        )
-
-        previewView.setTransform(matrix)
     }
 
     // ROOTENCODER SETUP
