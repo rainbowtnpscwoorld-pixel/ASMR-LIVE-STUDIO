@@ -543,7 +543,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    class FocusCircle(context: android.content.Context) : View(context) {
+        class FocusCircle(context: android.content.Context) : View(context) {
 
         private val paint = Paint().apply {
             color = Color.WHITE
@@ -557,27 +557,6 @@ class MainActivity : AppCompatActivity() {
             super.onDraw(canvas)
 
             canvas.drawCircle(
-                width / 2f,
-                height / 2f,
-                45f,
-                paint
-            )
-        }
-    }
-}t) : View(context) {
-
-        private val paint = Paint().apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = 3f
-            alpha = 180
-            isAntiAlias = true
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-
-                        canvas.drawCircle(
                 width / 2f,
                 height / 2f,
                 45f,
