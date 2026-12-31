@@ -48,8 +48,6 @@ class MainActivity : AppCompatActivity() {
 
     private val youtubeScope =
         "https://www.googleapis.com/auth/youtube"
-
-    private val authorizationLauncher =
     
     private val authorizationLauncher =
         registerForActivityResult(
