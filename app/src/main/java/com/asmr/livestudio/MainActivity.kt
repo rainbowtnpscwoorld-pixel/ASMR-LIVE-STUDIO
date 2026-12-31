@@ -577,10 +577,12 @@ class MainActivity : AppCompatActivity() {
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
 
-            canvas.drawCircle(
+                        canvas.drawCircle(
                 width / 2f,
                 height / 2f,
                 45f,
                 paint
             )
         }
+    }
+}
