@@ -34,25 +34,19 @@ jobs:
       - name: Build APK
         run: gradle assembleDebug
 
-      - name: Get SHA1 Fingerprint
+      - name: Get Actual APK SHA1
         run: |
-          mkdir -p ~/.android
-          keytool -genkeypair \
-            -keystore ~/.android/debug.keystore \
-            -alias androiddebugkey \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass android \
-            -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US" \
-            -noprompt
+          APK_PATH=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
 
-          keytool -list -v \
-            -keystore ~/.android/debug.keystore \
-            -alias androiddebugkey \
-            -storepass android \
-            -keypass android
+          if [ -z "$APK_PATH" ]; then
+            echo "APK file not found"
+            exit 1
+          fi
+
+          echo "Checking actual APK signing certificate..."
+          echo "APK: $APK_PATH"
+
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK_PATH"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
