@@ -11,12 +11,9 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.SeekBar
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.*
+import android.app.AlertDialog
+import android.content.Context
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -37,6 +34,9 @@ import com.google.android.gms.common.api.Scope
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import java.time.Instant
+import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
 
@@ -48,6 +48,11 @@ class MainActivity : AppCompatActivity() {
     private var camera: Camera? = null
     private var controlsVisible = true
     private var youtubeAccessToken: String? = null
+
+    private var liveBroadcastId: String? = null
+    private var liveStreamId: String? = null
+    private var rtmpAddress: String? = null
+    private var streamKey: String? = null
 
     private val youtubeScope =
         "https://www.googleapis.com/auth/youtube"
@@ -79,20 +84,15 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: Exception) {
 
                     youtubeStatus.text = "Authorization failed"
-
-                    showMessage(
-                        "${e.javaClass.simpleName}: ${e.message}"
-                    )
+                    showMessage("${e.message}")
                 }
 
             } else {
 
-                youtubeStatus.text =
-                    "Authorization cancelled: ${result.resultCode}"
+                youtubeStatus.text = "Authorization cancelled"
 
                 showMessage(
-                    "Result Code: ${result.resultCode}. " +
-                    "Google returned no result data."
+                    "Google returned no authorization data"
                 )
             }
         }
@@ -133,7 +133,8 @@ class MainActivity : AppCompatActivity() {
         root.setBackgroundColor(Color.BLACK)
 
         previewView = PreviewView(this)
-        previewView.scaleType = PreviewView.ScaleType.FILL_CENTER
+        previewView.scaleType =
+            PreviewView.ScaleType.FILL_CENTER
 
         root.addView(
             previewView,
@@ -153,9 +154,11 @@ class MainActivity : AppCompatActivity() {
 
         previewView.setOnTouchListener { _, event ->
             if (event.action == MotionEvent.ACTION_UP) {
-                val point = previewView.meteringPointFactory
-                    .createPoint(event.x, event.y)
-
+                val point =
+                    previewView.meteringPointFactory.createPoint(
+                        event.x,
+                        event.y
+                    )
                 focusAt(point)
             }
             true
@@ -203,6 +206,8 @@ class MainActivity : AppCompatActivity() {
         controls.setPadding(12, 8, 12, 12)
         controls.setBackgroundColor(0x99000000.toInt())
 
+        // FOCUS BUTTONS
+
         val focusRow = LinearLayout(this)
         focusRow.orientation = LinearLayout.HORIZONTAL
 
@@ -210,10 +215,11 @@ class MainActivity : AppCompatActivity() {
         lockButton.text = "FOCUS + AE LOCK"
 
         lockButton.setOnClickListener {
-            val point = previewView.meteringPointFactory.createPoint(
-                previewView.width / 2f,
-                previewView.height / 2f
-            )
+            val point =
+                previewView.meteringPointFactory.createPoint(
+                    previewView.width / 2f,
+                    previewView.height / 2f
+                )
             focusAt(point)
         }
 
@@ -239,6 +245,8 @@ class MainActivity : AppCompatActivity() {
         )
 
         controls.addView(focusRow)
+
+        // EXPOSURE
 
         val exposureLabel = TextView(this)
         exposureLabel.text = "EXPOSURE"
@@ -270,10 +278,17 @@ class MainActivity : AppCompatActivity() {
                     statusText.text = "EXPOSURE: $index"
                 }
 
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStartTrackingTouch(
+                    seekBar: SeekBar?
+                ) {}
+
+                override fun onStopTrackingTouch(
+                    seekBar: SeekBar?
+                ) {}
             }
         )
+
+        // ZOOM
 
         val zoomLabel = TextView(this)
         zoomLabel.text = "ZOOM: 1.0x"
@@ -303,13 +318,21 @@ class MainActivity : AppCompatActivity() {
 
                     camera?.cameraControl?.setZoomRatio(ratio)
 
-                    zoomLabel.text = "ZOOM: %.1fx".format(ratio)
+                    zoomLabel.text =
+                        "ZOOM: %.1fx".format(ratio)
                 }
 
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStartTrackingTouch(
+                    seekBar: SeekBar?
+                ) {}
+
+                override fun onStopTrackingTouch(
+                    seekBar: SeekBar?
+                ) {}
             }
         )
+
+        // YOUTUBE SECTION
 
         val youtubeTitle = TextView(this)
         youtubeTitle.text = "YOUTUBE LIVE STUDIO"
@@ -335,6 +358,17 @@ class MainActivity : AppCompatActivity() {
 
         controls.addView(connectButton)
 
+        // CREATE LIVE EVENT BUTTON
+
+        val createLiveButton = Button(this)
+        createLiveButton.text = "CREATE YOUTUBE LIVE EVENT"
+
+        createLiveButton.setOnClickListener {
+            showCreateLiveDialog()
+        }
+
+        controls.addView(createLiveButton)
+
         root.addView(
             controls,
             FrameLayout.LayoutParams(
@@ -346,6 +380,8 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
     }
+
+    // GOOGLE AUTHENTICATION
 
     private fun connectYouTube() {
 
@@ -391,17 +427,15 @@ class MainActivity : AppCompatActivity() {
             }
             .addOnFailureListener { error ->
 
-                youtubeStatus.text = "Google connection failed"
+                youtubeStatus.text =
+                    "Google connection failed"
 
                 if (error is ApiException) {
                     showMessage(
-                        "Google Error Code: ${error.statusCode}, " +
-                        "${error.statusMessage}"
+                        "Google Error Code: ${error.statusCode}"
                     )
                 } else {
-                    showMessage(
-                        "${error.javaClass.simpleName}: ${error.message}"
-                    )
+                    showMessage("${error.message}")
                 }
             }
     }
@@ -425,6 +459,8 @@ class MainActivity : AppCompatActivity() {
         checkYouTubeChannel(token)
     }
 
+    // CHECK YOUTUBE CHANNEL
+
     private fun checkYouTubeChannel(token: String) {
 
         Thread {
@@ -436,13 +472,16 @@ class MainActivity : AppCompatActivity() {
                     "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true"
                 )
 
-                connection = url.openConnection() as HttpURLConnection
+                connection =
+                    url.openConnection() as HttpURLConnection
 
                 connection.requestMethod = "GET"
+
                 connection.setRequestProperty(
                     "Authorization",
                     "Bearer $token"
                 )
+
                 connection.connectTimeout = 15000
                 connection.readTimeout = 15000
 
@@ -471,6 +510,7 @@ class MainActivity : AppCompatActivity() {
                             .getString("title")
 
                         runOnUiThread {
+
                             youtubeStatus.text =
                                 "Connected: $channelName"
 
@@ -511,6 +551,321 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    // LIVE EVENT DIALOG
+
+    private fun showCreateLiveDialog() {
+
+        if (youtubeAccessToken.isNullOrEmpty()) {
+            showMessage("First connect your YouTube account")
+            return
+        }
+
+        val layout = LinearLayout(this)
+        layout.orientation = LinearLayout.VERTICAL
+        layout.setPadding(30, 20, 30, 10)
+
+        val titleInput = EditText(this)
+        titleInput.hint = "Live Title"
+        titleInput.setSingleLine(true)
+        layout.addView(titleInput)
+
+        val descriptionInput = EditText(this)
+        descriptionInput.hint = "Live Description"
+        layout.addView(descriptionInput)
+
+        val privacySpinner = Spinner(this)
+
+        val options = listOf(
+            "Public",
+            "Unlisted",
+            "Private"
+        )
+
+        privacySpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            options
+        )
+
+        layout.addView(privacySpinner)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Create YouTube Live")
+            .setView(layout)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("CREATE", null)
+            .create()
+
+        dialog.setOnShowListener {
+
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+
+                    val title =
+                        titleInput.text.toString().trim()
+
+                    val description =
+                        descriptionInput.text.toString().trim()
+
+                    if (title.isEmpty()) {
+                        titleInput.error = "Enter Live Title"
+                        return@setOnClickListener
+                    }
+
+                    if (title.length > 100) {
+                        titleInput.error =
+                            "Maximum 100 characters"
+                        return@setOnClickListener
+                    }
+
+                    val privacy = when (
+                        privacySpinner.selectedItemPosition
+                    ) {
+                        0 -> "public"
+                        1 -> "unlisted"
+                        else -> "private"
+                    }
+
+                    dialog.dismiss()
+
+                    createYouTubeLiveEvent(
+                        title,
+                        description,
+                        privacy
+                    )
+                }
+        }
+
+        dialog.show()
+    }
+
+    // CREATE YOUTUBE BROADCAST AND STREAM
+
+    private fun createYouTubeLiveEvent(
+        title: String,
+        description: String,
+        privacy: String
+    ) {
+
+        val token = youtubeAccessToken
+
+        if (token.isNullOrEmpty()) {
+            showMessage("Connect YouTube first")
+            return
+        }
+
+        youtubeStatus.text =
+            "Creating YouTube Live Event..."
+
+        Thread {
+
+            try {
+
+                // STEP 1: CREATE BROADCAST
+
+                val broadcastBody = JSONObject().apply {
+
+                    put("snippet", JSONObject().apply {
+                        put("title", title)
+                        put("description", description)
+
+                        put(
+                            "scheduledStartTime",
+                            Instant.now()
+                                .plusSeconds(600)
+                                .toString()
+                        )
+                    })
+
+                    put("status", JSONObject().apply {
+                        put("privacyStatus", privacy)
+                    })
+
+                    put("contentDetails", JSONObject().apply {
+                        put("enableAutoStart", false)
+                        put("enableAutoStop", false)
+                        put("enableDvr", true)
+                        put("recordFromStart", true)
+                    })
+                }
+
+                val broadcastResponse = apiPost(
+                    "https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet,status,contentDetails",
+                    token,
+                    broadcastBody
+                )
+
+                val broadcastId =
+                    broadcastResponse.getString("id")
+
+                liveBroadcastId = broadcastId
+
+                // STEP 2: CREATE STREAM
+
+                val streamBody = JSONObject().apply {
+
+                    put("snippet", JSONObject().apply {
+                        put("title", "$title Stream")
+                    })
+
+                    put("cdn", JSONObject().apply {
+                        put("frameRate", "30fps")
+                        put("ingestionType", "rtmp")
+                        put("resolution", "720p")
+                    })
+
+                    put("contentDetails", JSONObject().apply {
+                        put("isReusable", true)
+                    })
+                }
+
+                val streamResponse = apiPost(
+                    "https://www.googleapis.com/youtube/v3/liveStreams?part=snippet,cdn,contentDetails",
+                    token,
+                    streamBody
+                )
+
+                val streamId =
+                    streamResponse.getString("id")
+
+                liveStreamId = streamId
+
+                val ingestionInfo = streamResponse
+                    .getJSONObject("cdn")
+                    .getJSONObject("ingestionInfo")
+
+                val address =
+                    ingestionInfo.getString("ingestionAddress")
+
+                val key =
+                    ingestionInfo.getString("streamName")
+
+                // STEP 3: BIND BROADCAST AND STREAM
+
+                val bindUrl =
+                    "https://www.googleapis.com/youtube/v3/liveBroadcasts/bind" +
+                    "?id=${encode(broadcastId)}" +
+                    "&streamId=${encode(streamId)}" +
+                    "&part=id,snippet,contentDetails"
+
+                apiPost(
+                    bindUrl,
+                    token,
+                    null
+                )
+
+                rtmpAddress = address
+                streamKey = key
+
+                runOnUiThread {
+
+                    youtubeStatus.text =
+                        "Live Event Created Successfully"
+
+                    showMessage(
+                        "YouTube Live Event Created and Stream Connected!"
+                    )
+
+                    showMessage(
+                        "Event is ready. Camera streaming is the next step."
+                    )
+                }
+
+            } catch (e: Exception) {
+
+                runOnUiThread {
+
+                    youtubeStatus.text =
+                        "Live Event Creation Failed"
+
+                    showMessage(
+                        "YouTube Error: ${e.message}"
+                    )
+                }
+            }
+
+        }.start()
+    }
+
+    // API POST REQUEST
+
+    private fun apiPost(
+        urlString: String,
+        token: String,
+        body: JSONObject?
+    ): JSONObject {
+
+        val connection =
+            URL(urlString).openConnection() as HttpURLConnection
+
+        try {
+
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+
+            connection.setRequestProperty(
+                "Authorization",
+                "Bearer $token"
+            )
+
+            if (body != null) {
+
+                connection.setRequestProperty(
+                    "Content-Type",
+                    "application/json"
+                )
+
+                connection.outputStream.use {
+                    it.write(
+                        body.toString()
+                            .toByteArray(Charsets.UTF_8)
+                    )
+                }
+            }
+
+            connection.connectTimeout = 20000
+            connection.readTimeout = 20000
+
+            val responseCode = connection.responseCode
+
+            val responseText =
+                if (responseCode in 200..299) {
+
+                    connection.inputStream.bufferedReader().use {
+                        it.readText()
+                    }
+
+                } else {
+
+                    connection.errorStream
+                        ?.bufferedReader()
+                        ?.use { it.readText() }
+                        ?: "HTTP Error: $responseCode"
+                }
+
+            if (responseCode !in 200..299) {
+                throw IOException(
+                    "YouTube API Error $responseCode: $responseText"
+                )
+            }
+
+            return if (responseText.isBlank()) {
+                JSONObject()
+            } else {
+                JSONObject(responseText)
+            }
+
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun encode(value: String): String {
+        return URLEncoder.encode(value, "UTF-8")
+    }
+
+    // FOCUS LOCK
+
     private fun focusAt(point: MeteringPoint) {
 
         val action = FocusMeteringAction.Builder(
@@ -523,23 +878,32 @@ class MainActivity : AppCompatActivity() {
 
         camera?.cameraControl?.startFocusAndMetering(action)
 
-        statusText.text = "FOCUS + EXPOSURE METERING"
+        statusText.text =
+            "FOCUS + EXPOSURE METERING"
 
-        showMessage("Focus and exposure metering requested")
+        showMessage(
+            "Focus and exposure metering requested"
+        )
     }
+
+    // CAMERA
 
     private fun startCamera() {
 
-        val future = ProcessCameraProvider.getInstance(this)
+        val future =
+            ProcessCameraProvider.getInstance(this)
 
         future.addListener({
 
             val provider = future.get()
 
             val preview = Preview.Builder().build()
-            preview.surfaceProvider = previewView.surfaceProvider
+
+            preview.surfaceProvider =
+                previewView.surfaceProvider
 
             try {
+
                 provider.unbindAll()
 
                 camera = provider.bindToLifecycle(
@@ -551,7 +915,10 @@ class MainActivity : AppCompatActivity() {
                 statusText.text = "AUTO EXPOSURE"
 
             } catch (e: Exception) {
-                showMessage("Camera Error: ${e.message}")
+
+                showMessage(
+                    "Camera Error: ${e.message}"
+                )
             }
 
         }, ContextCompat.getMainExecutor(this))
@@ -585,7 +952,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    class FocusCircle(context: android.content.Context) : View(context) {
+    class FocusCircle(context: Context) : View(context) {
 
         private val paint = Paint().apply {
             color = Color.WHITE
