@@ -67,9 +67,11 @@ class MainActivity : AppCompatActivity() {
                     showMessage("Authorization failed: ${e.message}")
                 }
             } else {
-                youtubeStatus.text = "YouTube connection cancelled"
-            }
-        }
+    youtubeStatus.text = "Authorization result: ${result.resultCode}"
+    showMessage(
+        "Result code: ${result.resultCode}, data: ${result.data != null}"
+    )
+}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
