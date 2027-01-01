@@ -1,3 +1,4 @@
+
 package com.asmr.livestudio
 
 import android.Manifest
@@ -57,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var controlsScroll: ScrollView
     private lateinit var topBar: LinearLayout
     private lateinit var menuButton: Button
+    private lateinit var visualContainer: LinearLayout
 
     private lateinit var statusText: TextView
     private lateinit var youtubeStatus: TextView
@@ -263,7 +265,7 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        val visualContainer = LinearLayout(this).apply {
+        visualContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(3), dp(8), dp(3))
@@ -309,19 +311,17 @@ class MainActivity : AppCompatActivity() {
         previewContainer.addView(
             focusCircle,
             FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
 
-        // PREVIEW TOUCH: TAP TO FOCUS EVEN WHEN CONTROLS ARE HIDDEN
+        // PREVIEW TOUCH: TAP TO FOCUS
 
         previewView.setOnTouchListener { _, event ->
-
             if (event.action == MotionEvent.ACTION_UP) {
                 focusAt(event.x, event.y)
             }
-
             true
         }
 
@@ -333,7 +333,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // TOP BAR: ALWAYS VISIBLE
+        // TOP BAR
 
         topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -345,7 +345,7 @@ class MainActivity : AppCompatActivity() {
         val hideButton = Button(this).apply {
             text = "HIDE"
             setOnClickListener {
-                setControlsVisible(!controlsVisible)
+                setControlsVisible(false)
             }
         }
 
@@ -375,6 +375,8 @@ class MainActivity : AppCompatActivity() {
                 Gravity.TOP
             )
         )
+
+        // CONTROL PANEL
 
         controlsScroll = ScrollView(this).apply {
             isFillViewport = false
@@ -562,7 +564,6 @@ class MainActivity : AppCompatActivity() {
         )
 
         val screenHeight = resources.displayMetrics.heightPixels
-
         val controlsHeight =
             minOf(dp(340), (screenHeight * 0.50f).toInt())
 
@@ -575,7 +576,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // MENU BUTTON: BOTTOM LEFT, ALWAYS ACCESSIBLE
+        // MENU: FIXED BOTTOM-LEFT, ALWAYS VISIBLE
 
         menuButton = Button(this).apply {
             text = "MENU"
@@ -593,7 +594,8 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(8).toFloat()
 
             setOnClickListener {
-                setControlsVisible(!controlsVisible)
+                // MENU always opens the complete settings panel.
+                setControlsVisible(true)
             }
         }
 
@@ -605,30 +607,26 @@ class MainActivity : AppCompatActivity() {
                 Gravity.BOTTOM or Gravity.START
             ).apply {
                 leftMargin = dp(10)
-                bottomMargin = controlsHeight + dp(8)
+                bottomMargin = dp(12)
             }
         )
 
         setContentView(root)
     }
 
-    // PREVIEW VIEWER COUNT - EVERY 3 SECONDS
+    // PREVIEW VIEWER COUNT
 
     private fun startPreviewViewerCount() {
-
         stopPreviewViewerCount()
-
         previewViewerPolling = true
         previewViewerCount.visibility = View.VISIBLE
         previewViewerCount.text = "LIVE  |  Viewers: Checking..."
-
         refreshPreviewViewerCount()
     }
 
     private fun refreshPreviewViewerCount() {
 
         if (!previewViewerPolling) return
-
         if (previewViewerRequestRunning) return
 
         val token = youtubeAccessToken
@@ -643,11 +641,9 @@ class MainActivity : AppCompatActivity() {
         previewViewerRequestRunning = true
 
         Thread {
-
             var viewerText = "LIVE  |  Viewers: --"
 
             try {
-
                 val url =
                     "https://www.googleapis.com/youtube/v3/liveBroadcasts" +
                     "?part=statistics&id=${encode(broadcastId)}"
@@ -656,7 +652,6 @@ class MainActivity : AppCompatActivity() {
                 val items = json.optJSONArray("items") ?: JSONArray()
 
                 if (items.length() > 0) {
-
                     val stats = items.getJSONObject(0)
                         .optJSONObject("statistics")
 
@@ -670,42 +665,29 @@ class MainActivity : AppCompatActivity() {
                         viewerText = "LIVE  |  Viewers: $viewers"
                     }
                 }
-
             } catch (_: Exception) {
                 viewerText = "LIVE  |  Viewers: --"
             }
 
             runOnUiThread {
-
                 previewViewerRequestRunning = false
 
                 if (previewViewerPolling) {
-
                     previewViewerCount.text = viewerText
-
                     schedulePreviewViewerRefresh()
                 }
             }
-
         }.start()
     }
 
     private fun schedulePreviewViewerRefresh() {
-
         if (!previewViewerPolling) return
-
         mainHandler.removeCallbacks(previewViewerRunnable)
-
-        mainHandler.postDelayed(
-            previewViewerRunnable,
-            3000L
-        )
+        mainHandler.postDelayed(previewViewerRunnable, 3000L)
     }
 
     private fun stopPreviewViewerCount() {
-
         previewViewerPolling = false
-
         mainHandler.removeCallbacks(previewViewerRunnable)
 
         if (::previewViewerCount.isInitialized) {
@@ -719,23 +701,20 @@ class MainActivity : AppCompatActivity() {
 
         controlsVisible = visible
 
-        // Keep the top bar visible so HIDE/SHOW is always accessible.
+        // Top bar always remains available.
         topBar.visibility = View.VISIBLE
 
+        // Show or hide the complete settings panel.
         controlsScroll.visibility =
             if (visible) View.VISIBLE else View.GONE
 
-        waveformView.visibility =
-            if (visible) View.VISIBLE else View.GONE
-
-        spectrumView.visibility =
+        // Hide the complete visual background too.
+        visualContainer.visibility =
             if (visible) View.VISIBLE else View.GONE
 
         if (!visible) {
             focusCircle.resetFocusIndicator()
             focusCircle.visibility = View.GONE
-        } else {
-            focusCircle.visibility = View.VISIBLE
         }
 
         val hideButton =
@@ -744,22 +723,11 @@ class MainActivity : AppCompatActivity() {
         hideButton?.text =
             if (visible) "HIDE" else "SHOW"
 
-        // Keep MENU at bottom-left.
-        // When controls are visible, place MENU just above the panel.
-        // When hidden, place MENU near the bottom edge.
-        val menuParams =
-            menuButton.layoutParams as FrameLayout.LayoutParams
-
-        val screenHeight = resources.displayMetrics.heightPixels
-        val controlsHeight =
-            minOf(dp(340), (screenHeight * 0.50f).toInt())
-
-        menuParams.bottomMargin =
-            if (visible) controlsHeight + dp(8) else dp(12)
-
-        menuButton.layoutParams = menuParams
+        // MENU remains at the same bottom-left position.
         menuButton.visibility = View.VISIBLE
         menuButton.bringToFront()
+
+        // Keep top bar above preview.
         topBar.bringToFront()
     }
 
@@ -770,7 +738,6 @@ class MainActivity : AppCompatActivity() {
         if (streamingPrepared) return
 
         try {
-
             statusText.text = "PREPARING PORTRAIT CAMERA..."
 
             val source = FocusCameraXSource(this)
@@ -798,7 +765,6 @@ class MainActivity : AppCompatActivity() {
                             "RTMP CONNECTED - CHECK YOUTUBE"
 
                         monitorButton.isEnabled = true
-
                         startPreviewViewerCount()
 
                         showMessage(
@@ -930,11 +896,9 @@ class MainActivity : AppCompatActivity() {
 
             if (!videoReady || !audioReady) {
                 statusText.text = "STREAM PREPARATION FAILED"
-
                 showMessage(
                     "Camera or microphone preparation failed"
                 )
-
                 return
             }
 
@@ -945,19 +909,15 @@ class MainActivity : AppCompatActivity() {
             stream.startPreview(previewView, true)
 
             streamingPrepared = true
-
             statusText.text = "PORTRAIT CAMERA READY"
 
         } catch (e: Exception) {
-
             statusText.text = "CAMERA SETUP ERROR"
-
             showMessage("Setup error: ${e.message}")
         }
     }
 
     private fun setLiveButtonColor(color: Int) {
-
         liveButton.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(color)
@@ -985,7 +945,6 @@ class MainActivity : AppCompatActivity() {
             initial: Boolean,
             changed: (Boolean) -> Unit
         ) {
-
             val item = Switch(this).apply {
                 text = title
                 isChecked = initial
@@ -997,7 +956,6 @@ class MainActivity : AppCompatActivity() {
                     changed(value)
                 }
             }
-
             layout.addView(item)
         }
 
@@ -1007,7 +965,6 @@ class MainActivity : AppCompatActivity() {
             maximum: Int,
             changed: (Int) -> Unit
         ) {
-
             val label = TextView(this).apply {
                 text = "$title: $initial"
                 setTextColor(Color.BLACK)
@@ -1027,10 +984,7 @@ class MainActivity : AppCompatActivity() {
                             fromUser: Boolean
                         ) {
                             label.text = "$title: $progress"
-
-                            if (fromUser) {
-                                changed(progress)
-                            }
+                            if (fromUser) changed(progress)
                         }
 
                         override fun onStartTrackingTouch(
@@ -1223,7 +1177,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         try {
-
             val endpoint =
                 address.trimEnd('/') + "/" + key
 
@@ -1241,7 +1194,6 @@ class MainActivity : AppCompatActivity() {
             liveButton.isEnabled = true
 
             setLiveButtonColor(Color.RED)
-
             statusText.text = "START LIVE FAILED"
 
             stopPreviewViewerCount()
@@ -1253,16 +1205,11 @@ class MainActivity : AppCompatActivity() {
     private fun stopLiveStreaming() {
 
         try {
-
             statusText.text = "STOPPING LIVE..."
             liveButton.isEnabled = false
-
             stopPreviewViewerCount()
-
             rtmpStream?.stopStream()
-
         } catch (e: Exception) {
-
             showMessage("Stop error: ${e.message}")
         }
     }
@@ -1310,7 +1257,6 @@ class MainActivity : AppCompatActivity() {
                     }
 
                 } else {
-
                     handleAuthorizationResult(result)
                 }
             }
@@ -1345,7 +1291,6 @@ class MainActivity : AppCompatActivity() {
             showMessage(
                 "Google did not return an access token"
             )
-
             return
         }
 
@@ -1353,7 +1298,6 @@ class MainActivity : AppCompatActivity() {
 
         youtubeButton.text = "CHECKING..."
         youtubeButton.isEnabled = false
-
         youtubeStatus.text = "Checking YouTube channel..."
 
         checkYouTubeChannel(token)
@@ -1368,7 +1312,6 @@ class MainActivity : AppCompatActivity() {
             var connection: HttpURLConnection? = null
 
             try {
-
                 val url = URL(
                     "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true"
                 )
@@ -1377,12 +1320,10 @@ class MainActivity : AppCompatActivity() {
                     url.openConnection() as HttpURLConnection
 
                 connection.requestMethod = "GET"
-
                 connection.setRequestProperty(
                     "Authorization",
                     "Bearer $token"
                 )
-
                 connection.connectTimeout = 15000
                 connection.readTimeout = 15000
 
@@ -1390,13 +1331,10 @@ class MainActivity : AppCompatActivity() {
 
                 val response =
                     if (responseCode in 200..299) {
-
                         connection.inputStream.bufferedReader().use {
                             it.readText()
                         }
-
                     } else {
-
                         connection.errorStream?.bufferedReader()?.use {
                             it.readText()
                         } ?: "YouTube API error: $responseCode"
@@ -1432,10 +1370,8 @@ class MainActivity : AppCompatActivity() {
                     } else {
 
                         runOnUiThread {
-
                             youtubeStatus.text =
                                 "No YouTube channel found"
-
                             youtubeButton.text = "YOUTUBE"
                             youtubeButton.isEnabled = true
                         }
@@ -1444,13 +1380,10 @@ class MainActivity : AppCompatActivity() {
                 } else {
 
                     runOnUiThread {
-
                         youtubeStatus.text =
                             "YouTube API error: $responseCode"
-
                         youtubeButton.text = "YOUTUBE"
                         youtubeButton.isEnabled = true
-
                         showMessage(response)
                     }
                 }
@@ -1458,18 +1391,13 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
 
                 runOnUiThread {
-
                     youtubeStatus.text = "Connection error"
                     youtubeButton.text = "YOUTUBE"
                     youtubeButton.isEnabled = true
-
-                    showMessage(
-                        e.message ?: "Unknown error"
-                    )
+                    showMessage(e.message ?: "Unknown error")
                 }
 
             } finally {
-
                 connection?.disconnect()
             }
 
@@ -1740,6 +1668,7 @@ class MainActivity : AppCompatActivity() {
                 streamKey = key
 
                 var thumbnailMessage = ""
+
                 if (thumbnailUri != null) {
                     try {
                         uploadYouTubeThumbnail(
@@ -1747,7 +1676,8 @@ class MainActivity : AppCompatActivity() {
                             thumbnailUri,
                             token
                         )
-                        thumbnailMessage = "\nThumbnail uploaded successfully."
+                        thumbnailMessage =
+                            "\nThumbnail uploaded successfully."
                     } catch (thumbError: Exception) {
                         thumbnailMessage =
                             "\nThumbnail upload failed: ${thumbError.message}"
@@ -1803,6 +1733,7 @@ class MainActivity : AppCompatActivity() {
         uri: Uri,
         token: String
     ) {
+
         val mimeType = contentResolver.getType(uri)
             ?: throw IOException("Cannot identify image type")
 
@@ -1821,6 +1752,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val boundary = "----ASMRLiveStudio${UUID.randomUUID()}"
+
         val url = URL(
             "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encode(videoId)}"
         )
@@ -1828,52 +1760,72 @@ class MainActivity : AppCompatActivity() {
         val connection = url.openConnection() as HttpURLConnection
 
         try {
+
             connection.requestMethod = "POST"
             connection.doOutput = true
             connection.connectTimeout = 30000
             connection.readTimeout = 30000
+
             connection.setRequestProperty(
                 "Authorization",
                 "Bearer $token"
             )
+
             connection.setRequestProperty(
                 "Content-Type",
                 "multipart/related; boundary=$boundary"
             )
 
             connection.outputStream.use { output ->
+
                 output.write("--$boundary\r\n".toByteArray(Charsets.UTF_8))
+
                 output.write(
                     "Content-Type: application/json; charset=UTF-8\r\n\r\n"
                         .toByteArray(Charsets.UTF_8)
                 )
+
                 output.write("{}\r\n".toByteArray(Charsets.UTF_8))
 
                 output.write("--$boundary\r\n".toByteArray(Charsets.UTF_8))
+
                 output.write(
                     "Content-Type: $mimeType\r\n".toByteArray(Charsets.UTF_8)
                 )
+
                 output.write(
                     "Content-Transfer-Encoding: binary\r\n\r\n"
                         .toByteArray(Charsets.UTF_8)
                 )
+
                 output.write(imageBytes)
-                output.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+
+                output.write(
+                    "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
+                )
+
                 output.flush()
             }
 
             val responseCode = connection.responseCode
+
             val responseText =
                 if (responseCode in 200..299) {
-                    connection.inputStream.bufferedReader().use { it.readText() }
+                    connection.inputStream.bufferedReader().use {
+                        it.readText()
+                    }
                 } else {
-                    connection.errorStream?.bufferedReader()?.use { it.readText() }
-                        ?: "HTTP Error $responseCode"
+                    connection.errorStream?.bufferedReader()?.use {
+                        it.readText()
+                    } ?: "HTTP Error $responseCode"
                 }
 
             if (responseCode !in 200..299) {
-                throw IOException("Thumbnail API $responseCode: $responseText")
+                throw IOException(
+                    "Thumbnail API $responseCode: $responseText"
+                )
             }
+
         } finally {
             connection.disconnect()
         }
@@ -1882,13 +1834,18 @@ class MainActivity : AppCompatActivity() {
     // LIVE CHAT AND VIEWER MONITOR
 
     private fun showLiveMonitor() {
-        if (youtubeAccessToken.isNullOrEmpty() || liveBroadcastId.isNullOrEmpty()) {
+
+        if (youtubeAccessToken.isNullOrEmpty() ||
+            liveBroadcastId.isNullOrEmpty()
+        ) {
             showMessage("Create a YouTube Live Event first")
             return
         }
 
         if (!isLiveStreaming) {
-            showMessage("Start the LIVE stream first. Chat and viewer information may appear after YouTube makes the broadcast live.")
+            showMessage(
+                "Start the LIVE stream first. Chat and viewer information may appear after YouTube makes the broadcast live."
+            )
             return
         }
 
@@ -1903,6 +1860,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 18f
             setPadding(0, 0, 0, dp(10))
         }
+
         layout.addView(viewerCountView)
 
         val chatHeading = TextView(this).apply {
@@ -1911,6 +1869,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 16f
             setPadding(0, dp(4), 0, dp(5))
         }
+
         layout.addView(chatHeading)
 
         chatMessagesView = TextView(this).apply {
@@ -1947,6 +1906,7 @@ class MainActivity : AppCompatActivity() {
             .create()
 
         monitorDialog = dialog
+
         dialog.setOnDismissListener {
             liveMonitorRunning = false
             mainHandler.removeCallbacks(chatPollRunnable)
@@ -1963,6 +1923,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startLiveMonitor() {
+
         if (liveMonitorRunning) return
 
         liveMonitorRunning = true
@@ -1981,11 +1942,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fetchLiveChatIdAndUpdate() {
+
         val token = youtubeAccessToken ?: return
         val broadcastId = liveBroadcastId ?: return
 
         Thread {
             try {
+
                 val url =
                     "https://www.googleapis.com/youtube/v3/liveBroadcasts" +
                     "?part=snippet,statistics&id=${encode(broadcastId)}"
@@ -1994,19 +1957,28 @@ class MainActivity : AppCompatActivity() {
                 val items = json.optJSONArray("items") ?: JSONArray()
 
                 if (items.length() == 0) {
-                    throw IOException("YouTube has not returned this broadcast yet")
+                    throw IOException(
+                        "YouTube has not returned this broadcast yet"
+                    )
                 }
 
                 val item = items.getJSONObject(0)
                 val snippet = item.optJSONObject("snippet")
+
                 val chatId = snippet?.optString("liveChatId")
-                    ?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    ?.takeIf {
+                        !it.isNullOrBlank() && it != "null"
+                    }
 
                 val stats = item.optJSONObject("statistics")
+
                 val viewers = stats?.optString("concurrentViewers")
-                    ?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    ?.takeIf {
+                        !it.isNullOrBlank() && it != "null"
+                    }
 
                 runOnUiThread {
+
                     if (!liveMonitorRunning) return@runOnUiThread
 
                     if (viewers != null) {
@@ -2018,7 +1990,8 @@ class MainActivity : AppCompatActivity() {
 
                     if (chatId != null) {
                         liveChatId = chatId
-                        chatMessagesView?.text = "Live Chat connected. Waiting for messages..."
+                        chatMessagesView?.text =
+                            "Live Chat connected. Waiting for messages..."
                         scheduleChatPoll(0L)
                     } else {
                         chatMessagesView?.text =
@@ -2031,6 +2004,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
             } catch (e: Exception) {
+
                 runOnUiThread {
                     if (liveMonitorRunning) {
                         chatMessagesView?.text =
@@ -2044,8 +2018,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleChatPoll(delayMs: Long) {
+
         if (!liveMonitorRunning) return
+
         mainHandler.removeCallbacks(chatPollRunnable)
+
         mainHandler.postDelayed(
             chatPollRunnable,
             delayMs.coerceAtLeast(0L)
@@ -2053,6 +2030,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val chatPollRunnable = Runnable {
+
         if (!liveMonitorRunning) return@Runnable
 
         val chatId = liveChatId
@@ -2065,6 +2043,7 @@ class MainActivity : AppCompatActivity() {
 
         Thread {
             try {
+
                 val urlBuilder = StringBuilder(
                     "https://www.googleapis.com/youtube/v3/liveChat/messages" +
                     "?part=snippet,authorDetails" +
@@ -2073,8 +2052,11 @@ class MainActivity : AppCompatActivity() {
                 )
 
                 val pageToken = chatNextPageToken
+
                 if (!pageToken.isNullOrEmpty()) {
-                    urlBuilder.append("&pageToken=${encode(pageToken)}")
+                    urlBuilder.append(
+                        "&pageToken=${encode(pageToken)}"
+                    )
                 }
 
                 val json = apiGet(urlBuilder.toString(), token)
@@ -2082,9 +2064,12 @@ class MainActivity : AppCompatActivity() {
                 val newLines = mutableListOf<String>()
 
                 for (i in 0 until items.length()) {
+
                     val item = items.optJSONObject(i) ?: continue
+
                     val author = item.optJSONObject("authorDetails")
                         ?.optString("displayName", "Viewer") ?: "Viewer"
+
                     val message = item.optJSONObject("snippet")
                         ?.optString("displayMessage", "") ?: ""
 
@@ -2094,37 +2079,54 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val nextToken = json.optString("nextPageToken")
-                    .takeIf { it.isNotBlank() && it != "null" }
+                    .takeIf {
+                        it.isNotBlank() && it != "null"
+                    }
 
-                val interval = json.optLong("pollingIntervalMillis", 5000L)
-                    .coerceIn(1000L, 60000L)
+                val interval = json.optLong(
+                    "pollingIntervalMillis",
+                    5000L
+                ).coerceIn(1000L, 60000L)
 
                 runOnUiThread {
+
                     if (!liveMonitorRunning) return@runOnUiThread
 
                     chatNextPageToken = nextToken
                     chatPollingIntervalMs = interval
 
-                    newLines.forEach { chatLines.addLast(it) }
+                    newLines.forEach {
+                        chatLines.addLast(it)
+                    }
+
                     while (chatLines.size > 100) {
                         chatLines.removeFirst()
                     }
 
                     if (chatLines.isNotEmpty()) {
-                        chatMessagesView?.text = chatLines.joinToString("\n\n")
-                    } else if (chatMessagesView?.text?.startsWith("Live Chat connected") != true) {
-                        chatMessagesView?.text = "No chat messages yet."
+                        chatMessagesView?.text =
+                            chatLines.joinToString("\n\n")
+                    } else if (
+                        chatMessagesView?.text
+                            ?.startsWith("Live Chat connected") != true
+                    ) {
+                        chatMessagesView?.text =
+                            "No chat messages yet."
                     }
 
                     scheduleChatPoll(chatPollingIntervalMs)
                 }
 
             } catch (e: Exception) {
+
                 runOnUiThread {
                     if (liveMonitorRunning) {
                         chatMessagesView?.text =
                             "Chat refresh error: ${e.message}\nWill retry."
-                        scheduleChatPoll(chatPollingIntervalMs.coerceAtLeast(5000L))
+
+                        scheduleChatPoll(
+                            chatPollingIntervalMs.coerceAtLeast(5000L)
+                        )
                     }
                 }
             }
@@ -2132,34 +2134,48 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleViewerRefresh() {
+
         if (!liveMonitorRunning) return
+
         mainHandler.removeCallbacks(viewerPollRunnable)
         mainHandler.postDelayed(viewerPollRunnable, 20000L)
     }
 
     private val viewerPollRunnable = Runnable {
+
         if (!liveMonitorRunning) return@Runnable
 
         val token = youtubeAccessToken
         val broadcastId = liveBroadcastId
 
-        if (token == null || broadcastId == null) return@Runnable
+        if (token == null || broadcastId == null) {
+            return@Runnable
+        }
 
         Thread {
             try {
+
                 val url =
                     "https://www.googleapis.com/youtube/v3/liveBroadcasts" +
                     "?part=statistics&id=${encode(broadcastId)}"
 
                 val json = apiGet(url, token)
                 val items = json.optJSONArray("items") ?: JSONArray()
+
                 val viewerText = if (items.length() > 0) {
+
                     val stats = items.getJSONObject(0)
                         .optJSONObject("statistics")
+
                     stats?.optString("concurrentViewers")
-                        ?.takeIf { !it.isNullOrBlank() && it != "null" }
-                        ?.let { "Viewers: $it" }
+                        ?.takeIf {
+                            !it.isNullOrBlank() && it != "null"
+                        }
+                        ?.let {
+                            "Viewers: $it"
+                        }
                         ?: "Viewers: Not available yet"
+
                 } else {
                     "Viewers: Not available yet"
                 }
@@ -2172,9 +2188,11 @@ class MainActivity : AppCompatActivity() {
                 }
 
             } catch (e: Exception) {
+
                 runOnUiThread {
                     if (liveMonitorRunning) {
-                        viewerCountView?.text = "Viewers: Refresh failed"
+                        viewerCountView?.text =
+                            "Viewers: Refresh failed"
                         scheduleViewerRefresh()
                     }
                 }
@@ -2183,16 +2201,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopLiveMonitor() {
+
         liveMonitorRunning = false
+
         mainHandler.removeCallbacks(chatPollRunnable)
         mainHandler.removeCallbacks(viewerPollRunnable)
+
         chatNextPageToken = null
         liveChatId = null
 
         val dialogToClose = monitorDialog
+
         monitorDialog = null
         chatMessagesView = null
         viewerCountView = null
+
         dialogToClose?.dismiss()
     }
 
@@ -2202,25 +2225,33 @@ class MainActivity : AppCompatActivity() {
         urlString: String,
         token: String
     ): JSONObject {
+
         val connection =
             URL(urlString).openConnection() as HttpURLConnection
 
         try {
+
             connection.requestMethod = "GET"
+
             connection.setRequestProperty(
                 "Authorization",
                 "Bearer $token"
             )
+
             connection.connectTimeout = 20000
             connection.readTimeout = 20000
 
             val responseCode = connection.responseCode
+
             val responseText =
                 if (responseCode in 200..299) {
-                    connection.inputStream.bufferedReader().use { it.readText() }
+                    connection.inputStream.bufferedReader().use {
+                        it.readText()
+                    }
                 } else {
-                    connection.errorStream?.bufferedReader()?.use { it.readText() }
-                        ?: "HTTP Error: $responseCode"
+                    connection.errorStream?.bufferedReader()?.use {
+                        it.readText()
+                    } ?: "HTTP Error: $responseCode"
                 }
 
             if (responseCode !in 200..299) {
@@ -2230,6 +2261,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             return JSONObject(responseText)
+
         } finally {
             connection.disconnect()
         }
@@ -2279,13 +2311,10 @@ class MainActivity : AppCompatActivity() {
 
             val responseText =
                 if (responseCode in 200..299) {
-
                     connection.inputStream.bufferedReader().use {
                         it.readText()
                     }
-
                 } else {
-
                     connection.errorStream?.bufferedReader()?.use {
                         it.readText()
                     } ?: "HTTP Error: $responseCode"
@@ -2304,7 +2333,6 @@ class MainActivity : AppCompatActivity() {
             }
 
         } finally {
-
             connection.disconnect()
         }
     }
@@ -2362,18 +2390,14 @@ class MainActivity : AppCompatActivity() {
                 val result = future.get()
 
                 if (result.isFocusSuccessful) {
-
                     focusCircle.showLocked(x, y)
                     statusText.text = "FOCUS LOCKED + AE"
-
                 } else {
-
                     focusCircle.showFailed(x, y)
                     statusText.text = "FOCUS NOT CONFIRMED"
                 }
 
             } catch (_: Exception) {
-
                 focusCircle.showFailed(x, y)
                 statusText.text = "FOCUS ERROR"
             }
@@ -2410,11 +2434,8 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (requestCode == 100 && hasPermissions()) {
-
             setupStreaming()
-
         } else {
-
             showMessage(
                 "Camera and Microphone permissions required"
             )
@@ -2491,6 +2512,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onDraw(canvas: Canvas) {
+
             super.onDraw(canvas)
 
             if (focusState == "HIDDEN") return
@@ -2568,6 +2590,7 @@ class AudioWaveformView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+
         super.onDraw(canvas)
 
         val centerY = height / 2f
@@ -2633,12 +2656,12 @@ class AudioSpectrumView(context: Context) : View(context) {
 
     fun setSpectrum(values: FloatArray) {
         if (values.size < 10) return
-
         levels = values.copyOf()
         postInvalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
+
         super.onDraw(canvas)
 
         if (width <= 0 || height <= 0) return
