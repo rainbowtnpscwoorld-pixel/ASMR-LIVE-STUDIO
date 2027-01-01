@@ -1,4 +1,3 @@
-
 package com.asmr.livestudio
 
 import android.Manifest
@@ -57,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var controls: LinearLayout
     private lateinit var controlsScroll: ScrollView
     private lateinit var topBar: LinearLayout
+    private lateinit var menuButton: Button
 
     private lateinit var statusText: TextView
     private lateinit var youtubeStatus: TextView
@@ -67,7 +67,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var spectrumView: AudioSpectrumView
     private lateinit var monitorButton: Button
 
-    // VIEWER COUNT ON CAMERA PREVIEW
     private lateinit var previewViewerCount: TextView
 
     private var previewViewerPolling = false
@@ -236,8 +235,6 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // LIVE VIEWER COUNT OVERLAY
-
         previewViewerCount = TextView(this).apply {
             text = "LIVE  |  Viewers: --"
             setTextColor(Color.WHITE)
@@ -317,15 +314,12 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
+        // PREVIEW TOUCH: TAP TO FOCUS EVEN WHEN CONTROLS ARE HIDDEN
+
         previewView.setOnTouchListener { _, event ->
 
             if (event.action == MotionEvent.ACTION_UP) {
-
-                if (!controlsVisible) {
-                    setControlsVisible(true)
-                } else {
-                    focusAt(event.x, event.y)
-                }
+                focusAt(event.x, event.y)
             }
 
             true
@@ -338,6 +332,8 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+
+        // TOP BAR: ALWAYS VISIBLE
 
         topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -579,6 +575,40 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
+        // MENU BUTTON: BOTTOM LEFT, ALWAYS ACCESSIBLE
+
+        menuButton = Button(this).apply {
+            text = "MENU"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(dp(10), 0, dp(10), 0)
+
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0xEE006B75.toInt())
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.WHITE)
+            }
+
+            elevation = dp(8).toFloat()
+
+            setOnClickListener {
+                setControlsVisible(!controlsVisible)
+            }
+        }
+
+        root.addView(
+            menuButton,
+            FrameLayout.LayoutParams(
+                dp(82),
+                dp(42),
+                Gravity.BOTTOM or Gravity.START
+            ).apply {
+                leftMargin = dp(10)
+                bottomMargin = controlsHeight + dp(8)
+            }
+        )
+
         setContentView(root)
     }
 
@@ -683,14 +713,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // HIDE / SHOW
+    // HIDE / SHOW CONTROLS
 
     private fun setControlsVisible(visible: Boolean) {
 
         controlsVisible = visible
 
-        topBar.visibility =
-            if (visible) View.VISIBLE else View.GONE
+        // Keep the top bar visible so HIDE/SHOW is always accessible.
+        topBar.visibility = View.VISIBLE
 
         controlsScroll.visibility =
             if (visible) View.VISIBLE else View.GONE
@@ -713,6 +743,24 @@ class MainActivity : AppCompatActivity() {
 
         hideButton?.text =
             if (visible) "HIDE" else "SHOW"
+
+        // Keep MENU at bottom-left.
+        // When controls are visible, place MENU just above the panel.
+        // When hidden, place MENU near the bottom edge.
+        val menuParams =
+            menuButton.layoutParams as FrameLayout.LayoutParams
+
+        val screenHeight = resources.displayMetrics.heightPixels
+        val controlsHeight =
+            minOf(dp(340), (screenHeight * 0.50f).toInt())
+
+        menuParams.bottomMargin =
+            if (visible) controlsHeight + dp(8) else dp(12)
+
+        menuButton.layoutParams = menuParams
+        menuButton.visibility = View.VISIBLE
+        menuButton.bringToFront()
+        topBar.bringToFront()
     }
 
     // STREAM SETUP
@@ -751,7 +799,6 @@ class MainActivity : AppCompatActivity() {
 
                         monitorButton.isEnabled = true
 
-                        // START PREVIEW VIEWER COUNT
                         startPreviewViewerCount()
 
                         showMessage(
